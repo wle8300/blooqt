@@ -1,5 +1,7 @@
 # blooqt
 
+[Languages](docs/languages.md) · [Roadmap](ROADMAP.md)
+
 Build touch interfaces in [Blood](https://blood-lang.org/) and render them through Qt Quick. Blood defines state, views, layout, input and transitions. A C++17 host connects the drawing commands to the Qt scene graph. No QML is required.
 
 **Phase 8 developer preview** · Apple silicon · macOS 15+ · Blood 0.0.28 · Qt 6.10.2
@@ -25,7 +27,7 @@ The apps use local data. For example, you can adjust kitchen lighting on a floor
 
 ## Build a first app
 
-Start in the repository root. The framework and showcase are separate Blood workspaces with independent build caches. The root contains the version used for the published Cabin measurements. The showcase adds vector artwork, gesture handling and session storage.
+Start in the repository root. The framework and showcase are separate Blood workspaces with independent build caches. The root contains the version used for the Cabin measurements. The showcase adds vector artwork, gesture handling and session storage.
 
 ```sh
 ./bootstrap.sh

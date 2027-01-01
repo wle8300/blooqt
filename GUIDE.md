@@ -1,5 +1,7 @@
 # blooqt · Framework guide
 
+[Quickstart in other languages](docs/languages.md) · [Roadmap](ROADMAP.md) · [Platform checks](docs/platforms.md)
+
 Build a Qt Quick app in Blood. The app owns its state, views, layout and input actions. A shared C++17 host opens the native window and renders the drawing commands. There are no QML source files or code generation steps for QML.
 
 ## Try it

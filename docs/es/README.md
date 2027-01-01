@@ -1,0 +1,54 @@
+# blooqt
+
+[Idiomas](../languages.md) · [English](../../README.md) · [Hoja de ruta (en inglés)](../../ROADMAP.md)
+
+Crea interfaces táctiles en [Blood](https://blood-lang.org/) y renderízalas con Qt Quick. En Blood defines el estado, las vistas, la disposición de los elementos, la entrada de datos y las transiciones. Un programa anfitrión en C++17 conecta los comandos de dibujo con el grafo de escena de Qt. No necesitas QML.
+
+**Versión preliminar de la fase 8 para desarrolladores** · Apple silicon · macOS 15+ · Blood 0.0.28 · Qt 6.10.2
+
+[Explora las 20 aplicaciones](../../showcase/README.md) · [Mira el recorrido en vídeo](../../showcase/media/tour.mp4) · [Lee la guía del framework](../../GUIDE.md) · [Consulta las pruebas de rendimiento](../../bench/README.md)
+
+[![Veinte interfaces que incluyen controles de climatización, un osciloscopio, un editor de píxeles, un panel de iluminación y un quiosco de venta de billetes](../../showcase/media/showcase-overview.png)](../../showcase/README.md)
+
+## Prueba la galería de aplicaciones
+
+Instala primero las herramientas de línea de comandos de Apple. El script de configuración descarga y verifica las herramientas de desarrollo de Blood y Qt en una caché local. Los lanzadores compilan la aplicación seleccionada la primera vez que la abres.
+
+```sh
+git clone https://github.com/wle8300/blooqt.git
+cd blooqt/showcase
+./bootstrap.sh
+./Run.command
+```
+
+Elige una aplicación y toca **Present**. Desliza el dedo hacia abajo desde el borde superior para mostrar los controles o pulsa Escape para volver a la biblioteca. Para abrir directamente Room lighting, ejecuta `./Run.command --present 12`.
+
+Las aplicaciones usan datos locales. Por ejemplo, puedes ajustar la iluminación de la cocina en un plano, personalizar un pedido en la cafetería o reservar asientos en el cine. La galería simula el hardware y las transacciones. Hasta ahora, las pruebas se han realizado en macOS en equipos con chip de Apple.
+
+## Crea tu primera aplicación
+
+Empieza en la raíz del repositorio. El framework y la galería tienen espacios de trabajo de Blood separados, cada uno con su propia caché de compilación. En la raíz encontrarás la versión utilizada para las mediciones de Cabin. La galería añade gráficos vectoriales, gestión de gestos y almacenamiento de datos de sesión.
+
+```sh
+./bootstrap.sh
+./build.sh counter --dev
+```
+
+Edita [el contador](../../examples/counter/app.blood) y guarda los cambios para probar la recarga en caliente. Consulta [Cabin](../../cabin/app.blood) para ver cómo vincular controles giratorios, conservar la disposición de los elementos y aplicar transiciones. En [Signal Studio](../../examples/gallery/app.blood) encontrarás formas de onda interactivas.
+
+## Verifica el funcionamiento en tu equipo
+
+Desde la raíz del repositorio, ejecuta las pruebas nativas de Blood y las comprobaciones de Qt sin ventana visible para Cabin. Después, reproduce el informe a partir de las muestras incluidas.
+
+```sh
+./build.sh cabin --test
+./bench/pooled.sh
+```
+
+La [comparación entre las fases 7 y 8](../benchmark/pooled.md) abarca 39 168 fotogramas de animación por compilación en dos sesiones con un Apple M1. La sección sobre [metodología y limitaciones](../../bench/README.md) explica los valores extremos de latencia de la GPU, las comparaciones de píxeles y la variación entre ejecuciones. Para probar todos los flujos de trabajo de la galería, ejecuta `./tests/rehearse.sh` desde `showcase/` después de completar la configuración inicial de la galería. Esta prueba requiere acceso a Metal.
+
+## Licencia
+
+El código y la documentación originales de blooqt están disponibles bajo la [licencia MIT](../../LICENSE). Blood, Qt y los demás componentes de terceros conservan sus respectivas licencias. Consulta los [avisos de terceros](../../notices/).
+
+<!-- README.md sha256 0f6c43259f6be8e9ee4af218c0f4a22b5b16837a13dbc5a2c9d94381c83d2856 -->
