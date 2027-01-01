@@ -48,7 +48,26 @@ priv fn draw_fresh<M: Copy + std.Storable>(mut g: Graphics, mut ui: Input<M>, no
     ui.scene.visited += 1
     fill(mut g, box, node.style.background, std.f64.max(0.0, node.style.radius * scale))
     let r = inner_box(box, node.style, scale)
+    let start_op = g.ops.len()
     match node.body {
+        .Action {action} => {
+            let light = register(mut ui,node.info,.Button,0,"Button",Hit {
+                box,mode: .Activate,action,range: Range {value: 0,high: 1},target: 1,enabled: true
+            })
+            let pad = 3.0*scale
+            let corner = node.children[0].style.radius*scale
+            let content = centered(box,box.w-2.0*pad,box.h-2.0*pad)
+            if light is .Focus { fill(mut g,box,0xffe1fff7,corner+pad) }
+            draw(mut g,mut ui,node.children[0],content,scale)
+            if light is .Hover | .Pressed {
+                fill(mut g,content,if light is .Hover { 0x13ffffff } else { 0x26ffffff },corner)
+            }
+        }
+        .Pages {earlier,later} => {
+            let first = ui.controls.len()
+            draw(mut g,mut ui,node.children[0],box,scale)
+            ui.panes.push(Pane {box,first,end: ui.controls.len(),earlier,later})
+        }
         .Column => arrange(mut g, mut ui, node.children, node.style, box, scale, false)
         .Row => arrange(mut g, mut ui, node.children, node.style, box, scale, true)
         .Space => {}
@@ -58,6 +77,7 @@ priv fn draw_fresh<M: Copy + std.Storable>(mut g: Graphics, mut ui: Input<M>, no
             let slot = rect(box.x + motion.from_x*offset, box.y + motion.from_y*offset, box.w, box.h)
             let start = g.ops.len()
             let first = ui.controls.len()
+            let first_pane = ui.panes.len()
             // An ancestor fade is applied after drawing children. Require a
             // fresh scope until the subtree reaches its final opacity and slot.
             let entering = ui.scene.entering
@@ -73,6 +93,7 @@ priv fn draw_fresh<M: Copy + std.Storable>(mut g: Graphics, mut ui: Input<M>, no
                     g.ops[i].ink = (ink & 0x00ffffff) | (alpha << 24)
                 }
                 if t == 0.0 {
+                    ui.panes.truncate(first_pane)
                     for i in first..ui.controls.len() { ui.controls[i].enabled = false }
                 }
             }
@@ -83,25 +104,34 @@ priv fn draw_fresh<M: Copy + std.Storable>(mut g: Graphics, mut ui: Input<M>, no
             paint_icon(mut g, centered(r,side,side), icon, color)
         }
         .Toggle {label, checked, action, accent} =>
-            paint_toggle(mut g, mut ui, r, scale, label, checked, action, accent, node.style.transition)
+            paint_toggle(mut g, mut ui, node.info, r, scale, label, checked, action, accent, node.style.transition)
         .Button {label, action, accent} =>
-            paint_button(mut g, mut ui, r, scale, label, action, accent)
+            paint_button(mut g, mut ui, node.info, r, scale, label, action, accent)
         .Steps {range, action, accent} =>
-            paint_steps(mut g, mut ui, r, scale, range, action, accent, node.style.transition)
+            paint_steps(mut g, mut ui, node.info, r, scale, range, action, accent, node.style.transition)
         .Dial {label, number, unit, range, action, accent} =>
-            paint_dial(mut g, mut ui, r, label, number, unit, range, action, accent, node.style.transition)
+            paint_dial(mut g, mut ui, node.info, r, label, number, unit, range, action, accent, node.style.transition)
         .Slider {range, action, accent} =>
-            paint_slider(mut g, mut ui, r, scale, range, action, accent, node.style.transition)
+            paint_slider(mut g, mut ui, node.info, r, scale, range, action, accent, node.style.transition)
         .Segments {labels, selected, action, accent} =>
-            paint_segments(mut g, mut ui, r, scale, labels, selected, action, accent)
+            paint_segments(mut g, mut ui, node.info, r, scale, labels, selected, action, accent)
         .Checkbox {label, checked, action, accent} =>
-            paint_checkbox(mut g, mut ui, r, scale, label, checked, action, accent)
+            paint_checkbox(mut g, mut ui, node.info, r, scale, label, checked, action, accent)
         .Progress {range, accent} => {
             let t = tween(mut ui.timeline, node.style.transition, fraction(range), false)
             paint_progress(mut g, r, scale, t, accent)
         }
         .Badge {label, accent} => paint_badge(mut g, r, scale, label, accent)
         .Sparkline {points, grid, accent} => paint_sparkline(mut g, r, scale, points, grid, accent)
+    }
+    if !node.info.enabled || (node.info.id > 0 && ui.scene.duplicates.contains(node.info.id)) {
+        // Disabled controls remain visible but never advertise a hover or an action.
+        // Subsequent patches must not replace the dimmed op colors.
+        for i in start_op..g.ops.len() {
+            let ink = g.ops[i].ink
+            g.ops[i].ink = (ink & 0x00ffffff) | (((ink >> 24) / 2) << 24)
+        }
+        ui.timeline.patch = .Idle
     }
 }
 
@@ -117,6 +147,7 @@ pub fn render<M: Copy + std.Storable>(mut ui: Input<M>, move root: Node<M>, conf
 pub fn render_view<M: Copy + std.Storable>(mut ui: Input<M>, root: Node<M>, config: Window, width: f64, height: f64) -> Frame {
     let scale = std.f64.min(width / config.width.to_f64(), height / config.height.to_f64())
     ui.controls.clear()
+    ui.panes.clear()
     begin_motion(mut ui.timeline)
     prepare_scene(mut ui.scene, root)
     let g = Graphics {ops: [], text: ""}
@@ -124,6 +155,7 @@ pub fn render_view<M: Copy + std.Storable>(mut ui: Input<M>, root: Node<M>, conf
     if ui.scene.eligible {
         ui.scene.slots.truncate(ui.scene.regions.len())
     }
+    reconcile(mut ui)
     ui.scene.total = g.ops.len().to_i32()
     Frame { ops: move g.ops, text: move g.text }
 }

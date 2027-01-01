@@ -2,9 +2,9 @@
 
 [语言](../languages.md) · [English](../../README.md) · [路线图（英文）](../../ROADMAP.md)
 
-用 [Blood](https://blood-lang.org/) 构建触控界面，通过 Qt Quick 渲染。状态、视图、布局、输入和过渡效果都由 Blood 定义。C++17 宿主程序将绘制指令传递给 Qt 场景图。无需编写 QML。
+用 [Blood](https://blood-lang.org/) 构建支持触控、键盘和鼠标操作的界面，通过 Qt Quick 渲染。状态、视图、布局、输入和过渡效果都由 Blood 定义。C++17 宿主程序将绘制指令传递给 Qt 场景图。无需编写 QML。
 
-**第 8 阶段开发者预览版** · Apple 芯片 · macOS 15+ · Blood 0.0.28 · Qt 6.10.2
+**第 9 阶段开发者预览版** · Apple 芯片 · macOS 15+ · Blood 0.0.28 · Qt 6.10.2
 
 [浏览全部 20 款应用](../../showcase/README.md) · [观看演示视频](../../showcase/media/tour.mp4) · [阅读框架指南](../../GUIDE.md) · [查看基准测试](../../bench/README.md)
 
@@ -27,7 +27,7 @@ cd blooqt/showcase
 
 ## 构建第一个应用
 
-请从仓库根目录开始。框架和示例应用集分别使用不同的 Blood 工作区和构建缓存。根目录中的版本用于 Cabin 性能测试。示例应用集还支持矢量图形、手势处理和会话存储。
+请从仓库根目录开始。框架和示例应用集分别使用不同的 Blood 工作区和构建缓存。根目录下的工作区现已使用第 9 阶段的版本。仓库附带的测试数据对比了 Cabin 在第 7 和第 8 阶段的性能。示例应用集还支持矢量图形、手势处理和会话存储。
 
 ```sh
 ./bootstrap.sh
@@ -36,12 +36,15 @@ cd blooqt/showcase
 
 编辑[计数器示例](../../examples/counter/app.blood)并保存，即可体验热重载。要了解如何联动旋钮、复用布局和实现过渡效果，请参阅 [Cabin](../../cabin/app.blood)。要了解交互式波形，请参阅 [Signal Studio](../../examples/gallery/app.blood)。
 
+运行 `./build.sh preferences --dev` 启动独立示例 [Preferences](../../examples/preferences/app.blood)。在第二页选择 **Studio**，点击音量滑块，再用方向键调节音量。按 Tab 和 Shift+Tab 可在控件之间切换。
+
 ## 在本地验证
 
-在仓库根目录运行 Cabin 的 Blood 原生测试和 Qt 离屏检查，然后用仓库附带的样本重新生成报告。
+在仓库根目录运行 Cabin 和 Preferences 的 Blood 原生测试和 Qt 离屏检查，然后用仓库附带的样本重新生成报告。
 
 ```sh
 ./build.sh cabin --test
+./build.sh preferences --test
 ./bench/pooled.sh
 ```
 
@@ -51,4 +54,4 @@ cd blooqt/showcase
 
 blooqt 的原创代码和文档采用 [MIT 许可证](../../LICENSE)。Blood、Qt 及其他第三方组件仍遵循各自的许可证。详见[第三方声明](../../notices/)。
 
-<!-- README.md sha256 0f6c43259f6be8e9ee4af218c0f4a22b5b16837a13dbc5a2c9d94381c83d2856 -->
+<!-- README.md sha256 aab96c2bed04fc6623bdfa351c41f4ceca7b9cc815a0a590557c8b8c7c5f9d00 -->

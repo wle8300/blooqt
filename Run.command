@@ -7,11 +7,12 @@ case "${1:-}" in
     cabin) shift ;;
     gallery) name=Gallery; target=gallery; shift ;;
     counter) name=Counter; target=counter; shift ;;
+    preferences) name=Preferences; target=preferences; shift ;;
 esac
 case "${1:-}" in
     --test|--gpu-test|--dev) exec ./build.sh "$target" "$1" ;;
     --check|"") ;;
-    *) echo "Usage: ./Run.command [cabin|gallery|counter] [--check|--test|--gpu-test|--dev]" >&2; exit 2 ;;
+    *) echo "Usage: ./Run.command [cabin|gallery|counter|preferences] [--check|--test|--gpu-test|--dev]" >&2; exit 2 ;;
 esac
 app="$PWD/build/$name.app"
 if [[ ! -x "$app/Contents/MacOS/$name" ]]; then ./build.sh "$target"; fi

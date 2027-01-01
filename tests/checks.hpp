@@ -19,18 +19,34 @@ static void require(bool condition, const char *description) {
 #include "direct_checks.hpp"
 #include "layer_plan_checks.hpp"
 
+static QImage testFrame(QQuickWindow& win) {
+#ifdef BQT_METAL_TEST
+    return static_cast<MetalTestWindow&>(win).capture();
+#else
+    return win.grabWindow();
+#endif
+}
+
+static void testResize(QQuickWindow& win, QSize size) {
+#ifdef BQT_METAL_TEST
+    static_cast<MetalTestWindow&>(win).fit(size);
+#else
+    win.resize(size);
+#endif
+}
+
 // Inspect the submitted frame, then compare incremental output against an explicit redraw.
 struct FrameProbe {
     static void checkRepaint(QQuickWindow& win, Canvas& c, const char* description) {
-        // On macOS, Qt may defer rendering an obscured test window until grabWindow.
+        // Offscreen Metal submits pending scene updates on capture.
         auto updated = [&](quint64 serial) {
             QTest::qWait(30);
-            auto capture=win.grabWindow();
+            auto capture=testFrame(win);
             require(c.stats().serial > serial && !capture.isNull(),"render completed");
             return capture;
         };
         QTest::qWait(45);
-        const auto before=win.grabWindow();
+        const auto before=testFrame(win);
         const auto partial=c.stats();
         if(partial.native)
             qInfo("BQT_MEASURE %s at %gx, %d/%d nodes, %lld vertex bytes, %d labels",
@@ -158,7 +174,7 @@ struct FrameProbe {
             case 356: tap(605,564); break;
             }
             c.redraw();
-            require(win.grabWindow().save(folder.filePath(QString("%1.png").arg(i,4,10,QChar('0')))),
+            require(testFrame(win).save(folder.filePath(QString("%1.png").arg(i,4,10,QChar('0')))),
                     "save preview");
         }
     }
@@ -177,8 +193,11 @@ struct FrameProbe {
     }
 };
 
+#include "native_focus.hpp"
+#include "preferences.hpp"
+
 static void exerciseCabin(QQuickWindow& win, Canvas& canvas, const QSize size) {
-    win.resize(size);
+    testResize(win,size);
     QTest::qWait(70);
     require(canvas.size().toSize() == size, "canvas follows window size");
     auto check = [&](int d, int p, int f) {
@@ -196,13 +215,13 @@ static void exerciseCabin(QQuickWindow& win, Canvas& canvas, const QSize size) {
         QTest::mouseClick(&win,Qt::LeftButton,Qt::NoModifier,point(x,y));
         QGuiApplication::processEvents();
     };
-    const QImage before = win.grabWindow();
+    const QImage before = testFrame(win);
     click(0.32,0.675);
     FrameProbe::checkRepaint(win,canvas,"driver dial");
     click(0.68,0.675);
     check(42,45,3);
     QTest::qWait(30);
-    require(win.grabWindow() != before, "state change visibly redraws window");
+    require(testFrame(win) != before, "state change visibly redraws window");
     click(0.91,0.08);
     check(42,42,3);
     FrameProbe::checkRepaint(win,canvas,"Sync toggle");
@@ -239,7 +258,8 @@ static void exerciseCabin(QQuickWindow& win, Canvas& canvas, const QSize size) {
         check(cx < 0.5 ? 32 : 60, cx < 0.5 ? 43 : 32,3);
         for(int i=1;i<=10;++i) {
             finger.move(0,pos(i/10.0),&win).commit();
-            // Qt Quick can deliver touch motion on the next scene graph tick.
+            // A manual render loop must flush queued touch motion explicitly.
+            require(!testFrame(win).isNull(),"dial drag frame");
             const int target=qRound(32+i*2.8);
             require(QTest::qWaitFor([&]{
                 auto labels=FrameProbe::labels(canvas);
@@ -254,6 +274,7 @@ static void exerciseCabin(QQuickWindow& win, Canvas& canvas, const QSize size) {
     click(0.32,0.675); click(0.78,0.675);
     check(60,60,3);
     // Keyboard traversal and a synchronized decrement, then restore the starting values.
+    click(0.02,0.02); // Start outside all controls, independent of either dial's focus.
     QTest::keyClick(&win,Qt::Key_Tab);
     QTest::keyClick(&win,Qt::Key_Space);
     QTest::keyClick(&win,Qt::Key_Tab);
@@ -267,20 +288,84 @@ static void exerciseCabin(QQuickWindow& win, Canvas& canvas, const QSize size) {
 }
 
 static void exerciseGallery(QQuickWindow& win, Canvas& canvas, QSize size) {
-    win.resize(size);
+    testResize(win,size);
     QTest::qWait(70);
-    require(!win.grabWindow().isNull(),"gallery resize presented");
+    require(!testFrame(win).isNull(),"gallery resize presented");
     auto point=[&](int x,int y){return QPoint(qRound(x*size.width()/1080.),qRound(y*size.height()/660.));};
     auto click=[&](int x,int y){QTest::mouseClick(&win,Qt::LeftButton,Qt::NoModifier,point(x,y));};
     auto label=[&](int index){return FrameProbe::labels(canvas).value(index);};
     auto initial=[&]{require(label(3)=="Sine" && label(8)=="333 ms" && label(10)=="0°" &&
                              label(12)=="51%" && label(18)=="72%" && label(20)=="3 Hz","initial signal");};
     initial();
+    // Inspect the actual pixels around the thumb, away from labels and the mint track.
+    auto ringVisible=[&](const QImage& image) {
+        const auto dpr=win.effectiveDevicePixelRatio();
+        const QRect thumb(point(975,310)*dpr,point(1027,352)*dpr);
+        require(image.rect().contains(thumb),"amplitude thumb in frame");
+        int bright=0;
+        for(int y=thumb.top();y<=thumb.bottom();++y)
+            for(int x=thumb.left();x<=thumb.right();++x) {
+                const auto pixel=image.pixel(x,y);
+                if(qRed(pixel)>230 && qGreen(pixel)>230 && qBlue(pixel)>230) ++bright;
+            }
+        return bright>30;
+    };
+    auto capture=[&](const QString& name) {
+        QTest::qWait(35);
+        const auto image=testFrame(win);
+        const auto path=qEnvironmentVariable("BQT_FOCUS_DIR");
+        if(!path.isEmpty() && size==QSize(1080,660)) {
+            QDir folder(path);
+            require(folder.mkpath(".") && image.save(folder.filePath(name)),"save focus evidence");
+        }
+        return image;
+    };
+    click(1010,331);
+    require(label(18)=="100%" && label(20)=="3 Hz","click maximum amplitude");
+    require(!ringVisible(capture("click.png")),"pointer focus hides keyboard ring");
+    QTest::keyClick(&win,Qt::Key_Left);
+    const auto afterLeft=capture("left.png");
+    require(label(18)=="99%" && label(20)=="3 Hz","Left after click adjusts only amplitude without Tab");
+    require(ringVisible(afterLeft),"Left reveals keyboard focus on amplitude");
+    QTest::mouseMove(&win,point(834,421));
+    QTest::qWait(35);
+    require(ringVisible(testFrame(win)),"hover over frequency keeps amplitude ring");
+    QTest::keyClick(&win,Qt::Key_Right);
+    require(label(18)=="100%" && label(20)=="3 Hz","hover leaves keyboard target intact");
+    click(974,62);
+    initial();
+
+    // Test both traversal directions independently of the click-to-focus path.
+    click(12,12);
+    for(int i=0;i<5;++i) QTest::keyClick(&win,Qt::Key_Tab);
+    QTest::keyClick(&win,Qt::Key_Right);
+    require(label(18)=="73%" && label(20)=="3 Hz","Tab reaches amplitude from the start");
+    click(12,12);
+    QTest::keyClick(&win,Qt::Key_Tab,Qt::ShiftModifier);
+    QTest::keyClick(&win,Qt::Key_Space);
+    require(label(10)=="180°","Shift-Tab starts at the last control");
+    QTest::keyClick(&win,Qt::Key_Backtab);
+    QTest::keyClick(&win,Qt::Key_Backtab);
+    QTest::keyClick(&win,Qt::Key_Up);
+    require(label(18)=="73%" && label(20)=="4 Hz","Backtab reaches frequency");
+    QTest::keyClick(&win,Qt::Key_Home);
+    require(label(18)=="73%" && label(20)=="1 Hz","Home uses the focused slider's minimum");
+    QTest::keyClick(&win,Qt::Key_End);
+    require(label(18)=="73%" && label(20)=="9 Hz","End uses the focused slider's maximum");
+    for(int i=0;i<3;++i) QTest::keyClick(&win,Qt::Key_Tab);
+    QTest::keyClick(&win,Qt::Key_Return);
+    initial(); // Tab wrapped around to Reset.
+    qInfo()<<"Click to Left, visible focus, hover and bidirectional traversal passed"<<size;
+
     click(834,218);
     require(label(3)=="Triangle" && label(12)=="42%","triangle selection and RMS");
+    QTest::keyClick(&win,Qt::Key_Right);
+    require(label(3)=="Square","Right follows the clicked segment");
+    QTest::keyClick(&win,Qt::Key_Left);
+    require(label(3)=="Triangle","Left keeps focus within the segment group");
     click(955,218);
     require(label(3)=="Square" && label(12)=="72%","square selection and RMS");
-    require(!win.grabWindow().isNull(),"square shown before amplitude change");
+    require(!testFrame(win).isNull(),"square shown before amplitude change");
     click(834,331);
     require(label(18)=="50%" && label(12)=="50%","amplitude midpoint");
     FrameProbe::checkRepaint(win,canvas,"amplitude change");
@@ -289,23 +374,23 @@ static void exerciseGallery(QQuickWindow& win, Canvas& canvas, QSize size) {
     click(700,572);
     require(label(10)=="180°","invert waveform");
     QTest::qWait(60);
-    auto grid=win.grabWindow();
+    auto grid=testFrame(win);
     click(700,516);
     FrameProbe::checkRepaint(win,canvas,"hide grid");
     auto chart=QRect(point(80,200)*win.effectiveDevicePixelRatio(),point(550,432)*win.effectiveDevicePixelRatio());
-    require(grid.copy(chart)!=win.grabWindow().copy(chart),"grid visibility");
+    require(grid.copy(chart)!=testFrame(win).copy(chart),"grid visibility");
     auto finger=QTest::touchEvent(&win,QTest::createTouchDevice(),false);
     finger.press(0,point(660,331),&win).commit();
     QTest::qWait(25);
     require(label(18)=="0%","touch slider minimum");
     finger.move(0,point(1020,331),&win).commit();
+    require(!testFrame(win).isNull(),"slider drag frame");
     require(QTest::qWaitFor([&]{return label(18)=="100%";},1000),"slider follows touch");
     finger.release(0,point(1020,331),&win).commit();
     QTest::qWait(25);
     require(label(18)=="100%","touch slider maximum");
-    for(int i=0;i<5;++i) QTest::keyClick(&win,Qt::Key_Tab);
     QTest::keyClick(&win,Qt::Key_Left);
-    require(label(18)=="99%","keyboard slider step");
+    require(label(18)=="99%" && label(20)=="5 Hz","Left follows touch focus");
     click(974,62);
     initial();
     qInfo()<<"Gallery interactions passed"<<size;
@@ -319,14 +404,16 @@ static int runTests(QQuickWindow& win, Canvas& canvas, const QStringList& args) 
     testSwitchMesh();
     testLayerPlan();
     require(args.size()==3, "app name, screenshot file");
-    require(QTest::qWaitForWindowExposed(&win), "Qt window exposed");
+#ifndef BQT_METAL_TEST
+    require(QTest::qWaitForWindowExposed(&win), "offscreen software surface ready");
+#endif
     QTest::qWait(100);
     const auto api=win.rendererInterface()->graphicsApi();
     qInfo()<<"Scene graph backend"<<(api==QSGRendererInterface::Metal ? "Metal" :
              api==QSGRendererInterface::Software ? "Software" : "Other");
     if(qEnvironmentVariableIsSet("BQT_REQUIRE_METAL"))
         require(api==QSGRendererInterface::Metal,"Metal scene graph required");
-    const auto image = win.grabWindow();
+    const auto image = testFrame(win);
     require(!image.isNull() && image.save(args[2]), "Qt frame capture");
     if(qEnvironmentVariableIsSet("BQT_REQUIRE_METAL"))
         require(canvas.stats().native && canvas.stats().vertexBytes>0 &&
@@ -357,12 +444,15 @@ static int runTests(QQuickWindow& win, Canvas& canvas, const QStringList& args) 
         for(int i=0;i<qRound(2*final-41);++i)
             QTest::mouseClick(&win, Qt::LeftButton, Qt::NoModifier, {220,420});
         require(read()==20.5,"reset after hold");
+        exerciseNativeFocus(win,canvas);
         exerciseCabin(win,canvas,QSize(1000,620));
         exerciseCabin(win,canvas,QSize(680,420));
         exerciseCabin(win,canvas,QSize(1600,992));
     } else if(args[1]=="gallery") {
         exerciseGallery(win,canvas,{1080,660});
         exerciseGallery(win,canvas,{756,462});
+    } else if(args[1]=="preferences") {
+        exercisePreferences(win,canvas);
     } else if(args[1]=="counter") {
         for (int i=1;i<=3;++i) {
             QTest::mouseClick(&win,Qt::LeftButton,Qt::NoModifier,{320,250});
@@ -370,6 +460,12 @@ static int runTests(QQuickWindow& win, Canvas& canvas, const QStringList& args) 
         }
         QTest::mouseClick(&win,Qt::LeftButton,Qt::NoModifier,{105,250});
         require(FrameProbe::labels(canvas)[1]=="0", "reset");
+        QTest::keyClick(&win,Qt::Key_Tab);
+        QTest::keyClick(&win,Qt::Key_Return);
+        require(FrameProbe::labels(canvas)[1]=="1" && testFrame(win)!=image,"keyboard increment redraws");
+        QTest::keyClick(&win,Qt::Key_Backtab);
+        QTest::keyClick(&win,Qt::Key_Space);
+        require(FrameProbe::labels(canvas)[1]=="0","keyboard reset");
     }
     // An independent second instance with a tiny buffer must refuse it safely.
     const auto id = checked(ui_open());

@@ -10,6 +10,7 @@ using Op = bqt_Op;
 #include <QtGui/QHoverEvent>
 #include <QtGui/QKeyEvent>
 #include <QtGui/QMouseEvent>
+#include <QtGui/QWheelEvent>
 #include <QtQuick/QQuickItem>
 #include <QtQuick/QQuickWindow>
 #include <vector>
@@ -38,6 +39,7 @@ static T checked(T value)
 class Canvas final : public QQuickItem, private Frame {
 #ifdef BQT_TEST
     friend struct FrameProbe;
+    friend struct NativeFocusProbe;
 #endif
 public:
     Canvas(QQuickWindow& win, std::unique_ptr<Instance> initial)
@@ -89,7 +91,7 @@ public:
         }
         const int more=next->api.ui_animating(next->id);
         if(!next->ok() || more<0 || more>1) return false;
-        clock.request(false); repeat.stop(); down=false;
+        clock.request(false); repeat.stop(); down=false; wheelDelta=0;
         patchKind=0;
         pendingPress=false;
         renderedMotion=motion;
@@ -118,6 +120,9 @@ private:
     std::unique_ptr<Instance> active;
     tiles::Stats last;
     gpu::Layers layers;
+#ifdef BQT_DEV
+    int duplicateId=0;
+#endif
     QColor initialClear;
     int prefixStart=0;
     void updateClear() {
@@ -136,6 +141,13 @@ private:
         if(w->color()!=color) w->setColor(color);
     }
     void publish() {
+#ifdef BQT_DEV
+        const int id=active->api.ui_work(active->id,7);
+        if(!active->ok()) qFatal("Cannot inspect control IDs");
+        if(id>0 && id!=duplicateId)
+            qWarning("Duplicate control ID %d. Assign each control a unique positive ID.",id);
+        duplicateId=id;
+#endif
         if(trace) qInfo("BQT_LAYOUT %d visits, %d reused, %d rebuilt, %d replayed commands, %d view builds",
                         active->api.ui_work(active->id,0),active->api.ui_work(active->id,1),
                         active->api.ui_work(active->id,2),active->api.ui_work(active->id,3),
@@ -182,9 +194,13 @@ private:
     }
 
     enum Input { Press = 1, Move, Release, Cancel, Repeat, Hover,
-                 Next, Previous, Activate, Decrease, Increase };
+                 Next, Previous, Activate, Decrease, Increase,
+                 PageUp, PageDown, WheelUp, WheelDown, WheelProbe, Minimum, Maximum };
     QTimer repeat;
     QPointF pointer;
+    QPointF wheelPosition;
+    int wheelDelta=0;
+    bool wheelPixels=false;
     bool down = false;
     int patchKind=0;
     bool pendingPress=false;
@@ -247,6 +263,16 @@ private:
                             (patchKind==2 && patchRecords<160>(active->api.ui_dial_patch)) ||
                             (patchKind==3 && patchRecords<3>(active->api.ui_toggle_patch)));
         if(!patched && !active->render(*this,size())) qFatal("Invalid Blood frame");
+        // Layout can retire a held stepper (e.g. on its last increment).
+        // Do not keep waking the event loop or release onto a replacement.
+        if(!patched && repeat.isActive()) {
+            const int captured=active->api.ui_work(active->id,6);
+            if(!active->ok() || captured<0 || captured>1) qFatal("Invalid repeat state");
+            if(!captured) {
+                repeat.stop();
+                down=false;
+            }
+        }
         const auto more=active->api.ui_animating(active->id);
         if(!active->ok() || more<0 || more>1) qFatal("Invalid animation status");
 #ifdef BQT_TEST
@@ -267,20 +293,21 @@ private:
         QQuickItem::geometryChange(now, before);
         if (now.size() != before.size()) {
             patchKind=0;
+            wheelDelta=0;
             redraw();
         }
     }
 
-    void send(Input kind, QPointF pos = {})
+    bool send(Input kind, QPointF pos = {})
     {
-        patchKind=0;
+        if (kind!=WheelProbe) patchKind=0;
         const int result = active->api.ui_input(active->id, kind, pos.x(), pos.y());
         if(!active->ok()) qFatal("Input handler trapped");
         if (result < 0 || result > 2)
             qFatal("ui_input returned invalid status %d", result);
+        if (!result || kind==WheelProbe) return result!=0;
         if (result == 2 && down && !repeat.isActive())
             repeat.start(440);
-        if (!result) return;
         // Only a visual change may wait for polish. Drags and sliders can
         // modify the model and hit regions on press, so render them now.
         if(kind==Press && count>0 && renderedMotion==motion && !trace && !forceFull) {
@@ -289,67 +316,134 @@ private:
             if(paintOnly) {
                 pendingPress=true;
                 polish();
-                return;
+                return true;
             }
         }
         redraw();
+        return true;
     }
 
     void cancel()
     {
         repeat.stop();
+        wheelDelta=0;
         down = false;
         send(Cancel, pointer);
     }
 
     void mousePressEvent(QMouseEvent* e) override
     {
-        forceActiveFocus(Qt::MouseFocusReason);
+        if (e->button()!=Qt::LeftButton || down) { e->ignore(); return; }
+        wheelDelta=0;
         down = true;
         pointer = e->position();
-        send(Press, pointer);
+        if (!send(Press, pointer)) {
+            down=false;
+            e->ignore();
+            return;
+        }
+        forceActiveFocus(Qt::MouseFocusReason);
         e->accept();
     }
 
     void mouseMoveEvent(QMouseEvent* e) override
     {
+        if (!down) { e->ignore(); return; }
         pointer = e->position();
-        if (down)
-            send(Move, pointer);
+        send(Move, pointer);
+        e->accept();
     }
 
     void mouseReleaseEvent(QMouseEvent* e) override
     {
-        if (!down)
-            return;
+        if (!down || e->button()!=Qt::LeftButton) { e->ignore(); return; }
         down = false;
         repeat.stop();
         send(Release, e->position());
+        e->accept();
     }
 
+    void focusOutEvent(QFocusEvent* e) override {
+        cancel();
+        QQuickItem::focusOutEvent(e);
+    }
     void mouseUngrabEvent() override { if (down) cancel(); }
     void hoverEnterEvent(QHoverEvent* e) override { send(Hover, e->position()); }
     void hoverMoveEvent(QHoverEvent* e) override { send(Hover, e->position()); }
-    void hoverLeaveEvent(QHoverEvent*) override { send(Hover, {-1, -1}); }
+    void hoverLeaveEvent(QHoverEvent*) override { wheelDelta=0; send(Hover, {-1, -1}); }
+
+    void wheelEvent(QWheelEvent* e) override
+    {
+        e->ignore();
+        // A page is a discrete step. Keep partial notches only within one
+        // gesture at one target, never combine pixel and angle units.
+        const bool pixels=!e->pixelDelta().isNull();
+        const QPoint delta=pixels ? e->pixelDelta() : e->angleDelta();
+        if (e->phase()==Qt::ScrollBegin || wheelPosition!=e->position() ||
+            wheelPixels!=pixels || (wheelDelta<0)!=(delta.y()<0))
+            wheelDelta=0;
+        if (down || e->modifiers()!=Qt::NoModifier ||
+            std::abs(qint64(delta.x()))>std::abs(qint64(delta.y())) ||
+            !send(WheelProbe,e->position())) {
+            wheelDelta=0;
+            return;
+        }
+        if (!delta.y()) {
+            if(e->phase()==Qt::ScrollBegin || e->phase()==Qt::ScrollEnd) {
+                wheelDelta=0;
+                e->accept();
+            }
+            return;
+        }
+        wheelPosition=e->position();
+        wheelPixels=pixels;
+        const qint64 total=qint64(wheelDelta)+delta.y();
+        wheelDelta=e->phase()==Qt::ScrollEnd ? 0 : int(total%120);
+        // Qt has already applied the user's scrolling direction. At most
+        // one page per update keeps a high-speed flick controllable.
+        if (std::abs(total)<120 || send(total>0 ? WheelUp : WheelDown,wheelPosition))
+            e->accept();
+    }
 
     void keyPressEvent(QKeyEvent* e) override
     {
+        e->ignore();
+        const auto modifiers=e->modifiers() & ~Qt::KeypadModifier;
+        const bool reverse=modifiers==Qt::ShiftModifier &&
+                           (e->key()==Qt::Key_Tab || e->key()==Qt::Key_Backtab);
+        if(modifiers!=Qt::NoModifier && !reverse) return;
+        Input input;
         switch (e->key()) {
-        case Qt::Key_Tab: send(e->modifiers() & Qt::ShiftModifier ? Previous : Next); break;
-        case Qt::Key_Backtab: send(Previous); break;
+        case Qt::Key_Escape:
+            if(down) { cancel(); e->accept(); }
+            return;
+        case Qt::Key_Tab: input=reverse ? Previous : Next; break;
+        case Qt::Key_Backtab: input=Previous; break;
         case Qt::Key_Space:
         case Qt::Key_Return:
-        case Qt::Key_Enter: if (!e->isAutoRepeat()) send(Activate); break;
+        case Qt::Key_Enter:
+            if(e->isAutoRepeat() || down) return;
+            input=Activate;
+            break;
         case Qt::Key_Left:
-        case Qt::Key_Down: send(Decrease); break;
+        case Qt::Key_Down: input=Decrease; break;
         case Qt::Key_Right:
-        case Qt::Key_Up: send(Increase); break;
-        default: e->ignore(); return;
+        case Qt::Key_Up: input=Increase; break;
+        case Qt::Key_PageUp: input=PageUp; break;
+        case Qt::Key_PageDown: input=PageDown; break;
+        case Qt::Key_Home: input=Minimum; break;
+        case Qt::Key_End: input=Maximum; break;
+        default: return;
         }
-        e->accept();
+        wheelDelta=0;
+        if(down) cancel();
+        if(send(input)) e->accept();
     }
 };
 
+#ifdef BQT_METAL_TEST
+#include "metal.hpp"
+#endif
 #ifdef BQT_TEST
 #include "checks.hpp"
 #endif
@@ -357,8 +451,21 @@ private:
 int main(int argc, char** argv)
 {
     QGuiApplication::setAttribute(Qt::AA_SynthesizeMouseForUnhandledTouchEvents);
+#if defined(BQT_TEST) || defined(BQT_DEV_TEST)
+    QCoreApplication::setAttribute(Qt::AA_PluginApplication);
+    qputenv("QT_QPA_PLATFORM","offscreen");
+#endif
     QGuiApplication app(argc, argv);
+#if defined(BQT_TEST) || defined(BQT_DEV_TEST)
+    if(app.platformName()!="offscreen") return 2;
+#endif
+#ifdef BQT_METAL_TEST
+    QQuickWindow::setGraphicsApi(QSGRendererInterface::Metal);
+    QQuickRenderControl driver;
+    MetalTestWindow window(driver);
+#else
     QQuickWindow window;
+#endif
     auto initial=std::make_unique<Instance>();
 #ifdef BQT_DEV
     const auto args=app.arguments();
@@ -368,17 +475,15 @@ int main(int argc, char** argv)
 #endif
     window.setTitle(initial->title);
     window.setMinimumSize(initial->minimum);
+#ifdef BQT_METAL_TEST
+    window.fit(initial->initial.expandedTo(initial->minimum));
+#else
     window.resize(initial->initial.expandedTo(initial->minimum));
-    Canvas canvas(window,std::move(initial));
-#ifdef BQT_TEST
-    if (qEnvironmentVariableIsSet("BQT_REQUIRE_METAL")) {
-        window.setFlag(Qt::FramelessWindowHint);
-        window.setFlag(Qt::WindowTransparentForInput);
-        window.setFlag(Qt::WindowDoesNotAcceptFocus);
-        window.setFlag(Qt::WindowStaysOnBottomHint);
-    }
 #endif
+    Canvas canvas(window,std::move(initial));
+#ifndef BQT_METAL_TEST
     window.show();
+#endif
 #ifdef BQT_DEV
     ReloadWatcher watcher(args[1],args[2],args[3],[&](const QString& path) {
         const bool good=canvas.install(path);

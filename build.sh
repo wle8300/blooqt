@@ -101,13 +101,14 @@ if [[ "$dev" == 1 ]]; then
     clang++ "${flags[@]}" -DBQT_DEV -Wl,-rpath,"$QT_ROOT/lib" host/main.cpp -o "$dir/studio"
     exec "$dir/studio" "$project" "$target" "$dir"
 elif [[ "$mode" == --test || "$mode" == --gpu-test ]]; then
-    clang++ "${flags[@]}" -DBQT_TEST -Itests -framework QtTest -Wl,-rpath,"$QT_ROOT/lib" \
-        host/main.cpp "$stage/out/app.a" -o "$stage/out/test"
+    flags+=(-DBQT_TEST -Itests -framework QtTest -Wl,-rpath,"$QT_ROOT/lib")
     if [[ "$mode" == --gpu-test ]]; then
-        unset QT_QUICK_BACKEND
-        QT_QPA_PLATFORM=cocoa QSG_RHI_BACKEND=metal BQT_REQUIRE_METAL=1 \
-            "$stage/out/test" "$target" "$project/build/$target-metal.png"
+        clang++ "${flags[@]}" -DBQT_METAL_TEST -fobjc-arc -framework Metal -framework Foundation \
+            -x objective-c++ host/main.cpp -x none "$stage/out/app.a" -o "$stage/out/test-metal"
+        QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=rhi QSG_RENDER_LOOP=basic QSG_RHI_BACKEND=metal BQT_REQUIRE_METAL=1 \
+            "$stage/out/test-metal" "$target" "$project/build/$target-metal.png"
     else
+        clang++ "${flags[@]}" host/main.cpp "$stage/out/app.a" -o "$stage/out/test"
         QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
             "$stage/out/test" "$target" "$project/build/$target.png"
     fi

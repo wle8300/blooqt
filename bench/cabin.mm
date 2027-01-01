@@ -61,7 +61,7 @@ int bqt_trial(QQuickWindow& win, Surface& surface, int run, int samples,
         } else {
             if(api->graphicsApi()!=QSGRendererInterface::Metal) reject("Metal required");
             auto device=(__bridge id<MTLDevice>)api->getResource(&win,QSGRendererInterface::DeviceResource);
-            std::fprintf(log,"Phase %d run %d, %s, Qt %s, %dx%d px, DPR %g\n",PHASE,run,
+            std::fprintf(log,"%s run %d, %s, Qt %s, %dx%d px, DPR %g\n",sourceName(PHASE),run,
                          device.name.UTF8String,qVersion(),size.width(),size.height(),win.effectiveDevicePixelRatio());
         }
         QElapsedTimer clock;
@@ -150,7 +150,7 @@ int bqt_trial(QQuickWindow& win, Surface& surface, int run, int samples,
             }
             if(isSync && !check) {
                 if(updates<=0 || hits<=0 || hits>updates) reject("Expected cached label colors");
-                std::fprintf(log,"Phase %d Sync run %d, %d/%d changed labels reused a previous tint.\n",PHASE,run,hits,updates);
+                std::fprintf(log,"%s Sync run %d, %d/%d changed labels reused a previous tint.\n",sourceName(PHASE),run,hits,updates);
             }
             if(rows) std::fflush(rows);
         }

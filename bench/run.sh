@@ -3,7 +3,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 source tools/env.sh
-root="$scratch/compare8"
+# Keep pinned builds separate from old caches where v8 was the working tree.
+root="$scratch/pinned-7-8"
 mkdir -p "$root"
 flags=(-DQT_GUI_LIB -DQT_CORE_LIB -std=c++17 -O2 -fobjc-arc -mmacosx-version-min=15.0
        -Ibench/driver -I"$QT_ROOT/include" -F"$QT_ROOT/lib" -Wl,-rpath,"$QT_ROOT/lib"
@@ -34,20 +35,33 @@ MANIFEST
     # Only the dynamic libraries are needed for measurement.
     if [[ "$stage" == "$root/source-$version."* ]]; then rm -rf "$stage" "$stage-db"; fi
 }
+compile_snapshot() {
+    local archive="bench/phase$1-source.tar.gz" src
+    printf '%s  %s\n' "$2" "$archive" | shasum -a 256 -c -
+    src=$(mktemp -d "$root/phase$1.XXXXXXXX")
+    tar -xzf "$archive" -C "$src"
+    compile_version "$1" "$src"
+}
+phase7=a84b122abb4a1b27ea35f85012f34fe316591111f3d740f677d45b40f1c7fa5d
+phase8=e29c6ed474a961cd36e56879f4063a6b4d730d7c3099817c1be25dbf56d2549c
 mode=animated
 case "${1:-all}" in
     --build|all)
-        base=$(mktemp -d "$root/phase7.XXXXXXXX")
-        printf '%s  %s\n' a84b122abb4a1b27ea35f85012f34fe316591111f3d740f677d45b40f1c7fa5d bench/phase7-source.tar.gz | shasum -a 256 -c -
-        tar -xzf bench/phase7-source.tar.gz -C "$base"
-        compile_version 7 "$base"
-        compile_version 8 "$project"
+        compile_snapshot 7 "$phase7"
+        compile_snapshot 8 "$phase8"
         clang++ "${flags[@]}" bench/session.mm -o "$root/session"
         if [[ "${1:-}" == --build ]]; then exit 0; fi ;;
     --measure) ;;
     --check) mode=check ;;
-    *) echo 'Usage: ./bench/run.sh [--build|--measure|--check]' >&2; exit 2 ;;
+    --verify-current|--verify-current-metal)
+        mode=${1#--}
+        root=$(mktemp -d "$scratch/current.XXXXXXXX")
+        compile_snapshot 8 "$phase8"
+        compile_version 9 "$project"
+        clang++ "${flags[@]}" bench/session.mm -o "$root/session" ;;
+    *) echo 'Usage: ./bench/run.sh [--build|--measure|--check|--verify-current|--verify-current-metal]' >&2; exit 2 ;;
 esac
+[[ -x "$root/session" ]] || { echo 'Run ./bench/run.sh --build first.' >&2; exit 2; }
 samples=${BQT_GESTURES:-16}
 runs=${BQT_RUNS:-24}
 for count in "$samples" "$runs"; do
@@ -61,17 +75,24 @@ printf '%s\n' 'phase,run,workload,gesture,tick,time_ms,input_us,sync_us,wall_us,
 {
     sw_vers
     blood --version
-    printf 'Release, %s, %s gestures per case per run, %s runs\n' "$mode" "$samples" "$runs"
-    printf 'Single offscreen QQuickWindow, QQuickRenderControl, separate modules, one untimed audit before measurements.\n'
+    if [[ "$mode" == animated ]]; then
+        printf 'Release, %s, %s gestures per case per run, %s runs\n' "$mode" "$samples" "$runs"
+        printf 'Single offscreen QQuickWindow, QQuickRenderControl, separate modules, one untimed audit before measurements.\n'
+    else
+        printf 'Release, %s, one untimed audit with a single offscreen QQuickRenderControl.\n' "$mode"
+    fi
 } > "$result/system.txt"
-if [[ "$mode" == check ]]; then
+if [[ "$mode" == check || "$mode" == verify-current ]]; then
     unset QSG_RHI_BACKEND
     export QT_QUICK_BACKEND=software
 else
     export QSG_RHI_BACKEND=metal
 fi
 "$root/session" "$root" "$result" "$mode" "$runs" "$samples"
-if [[ "$mode" == check ]]; then exit 0; fi
+if [[ "$mode" != animated ]]; then
+    cat "$result/system.txt"
+    exit 0
+fi
 ./bench/report.sh "$result/raw.csv" > "$result/results.md"
 mkdir -p build/benchmark
 cp "$result/"{raw.csv,system.txt,results.md,cabin.png} build/benchmark/

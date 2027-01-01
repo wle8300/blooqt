@@ -2,9 +2,9 @@
 
 [Idiomas](../languages.md) · [English](../../README.md) · [Plano de desenvolvimento (em inglês)](../../ROADMAP.md)
 
-Crie interfaces sensíveis ao toque em [Blood](https://blood-lang.org/) e renderize-as com o Qt Quick. Em Blood, você define o estado, as visualizações, o layout, o tratamento de entradas e as transições. Um programa hospedeiro em C++17 conecta os comandos de desenho ao grafo de cena do Qt. Não é preciso usar QML.
+Crie interfaces com suporte a toque, teclado e mouse em [Blood](https://blood-lang.org/) e renderize-as com o Qt Quick. Em Blood, você define o estado, as visualizações, o layout, o tratamento de entradas e as transições. Um programa hospedeiro em C++17 conecta os comandos de desenho ao grafo de cena do Qt. Não é preciso usar QML.
 
-**Prévia da fase 8 para desenvolvedores** · Apple silicon · macOS 15+ · Blood 0.0.28 · Qt 6.10.2
+**Prévia da fase 9 para desenvolvedores** · Apple silicon · macOS 15+ · Blood 0.0.28 · Qt 6.10.2
 
 [Explore os 20 aplicativos](../../showcase/README.md) · [Assista à apresentação em vídeo](../../showcase/media/tour.mp4) · [Leia o guia do framework](../../GUIDE.md) · [Confira os testes de desempenho](../../bench/README.md)
 
@@ -27,7 +27,7 @@ Os aplicativos usam dados locais. Por exemplo, você pode ajustar a iluminação
 
 ## Crie seu primeiro aplicativo
 
-Comece na raiz do repositório. O framework e a galeria têm espaços de trabalho separados no Blood, cada um com seu próprio cache de compilação. A raiz contém a versão usada nas medições do Cabin. A galeria acrescenta ilustrações vetoriais, suporte a gestos e armazenamento de dados da sessão.
+Comece na raiz do repositório. O framework e a galeria têm espaços de trabalho separados no Blood, cada um com seu próprio cache de compilação. O espaço de trabalho na raiz agora usa a versão da fase 9. Os dados de desempenho do Cabin incluídos no repositório comparam as fases 7 e 8. A galeria acrescenta ilustrações vetoriais, suporte a gestos e armazenamento de dados da sessão.
 
 ```sh
 ./bootstrap.sh
@@ -36,12 +36,15 @@ Comece na raiz do repositório. O framework e a galeria têm espaços de trabalh
 
 Edite [o contador](../../examples/counter/app.blood) e salve as alterações para testar o recarregamento a quente. Veja no [Cabin](../../cabin/app.blood) como sincronizar controles giratórios, reutilizar o layout e aplicar transições. O [Signal Studio](../../examples/gallery/app.blood) mostra como usar formas de onda interativas.
 
+Execute o exemplo independente [Preferences](../../examples/preferences/app.blood) com `./build.sh preferences --dev`. Na segunda página, selecione **Studio**, clique no controle deslizante de volume e use as setas do teclado para ajustá-lo. Use Tab e Shift+Tab para navegar entre os controles.
+
 ## Faça as verificações locais
 
-Na raiz do repositório, execute os testes nativos do Blood e as verificações do Qt com renderização fora da tela para o Cabin. Em seguida, reproduza o relatório com as amostras incluídas.
+Na raiz do repositório, execute os testes nativos do Blood e as verificações do Qt com renderização fora da tela para o Cabin e o Preferences. Em seguida, reproduza o relatório com as amostras incluídas.
 
 ```sh
 ./build.sh cabin --test
+./build.sh preferences --test
 ./bench/pooled.sh
 ```
 
@@ -51,4 +54,4 @@ A [comparação entre as fases 7 e 8](../benchmark/pooled.md) abrange 39.168 qua
 
 O código e a documentação originais do blooqt estão disponíveis sob a [licença MIT](../../LICENSE). O Blood, o Qt e os demais componentes de terceiros mantêm suas respectivas licenças. Consulte os [avisos de terceiros](../../notices/).
 
-<!-- README.md sha256 0f6c43259f6be8e9ee4af218c0f4a22b5b16837a13dbc5a2c9d94381c83d2856 -->
+<!-- README.md sha256 aab96c2bed04fc6623bdfa351c41f4ceca7b9cc815a0a590557c8b8c7c5f9d00 -->

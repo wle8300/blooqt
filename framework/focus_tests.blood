@@ -1,0 +1,210 @@
+namespace bqt
+
+priv fn signal_pair(level: i32) -> Node<i32> {
+    column<i32>([
+        retain<i32>(slider<i32>(.{value: level, high: 100}, 1, 0xff74ebc1, .{}), 1, level),
+        retain<i32>(slider<i32>(.{value: 3, low: 1, high: 9}, 2, 0xff74ebc1, .{}), 2, 3),
+    ], .{})
+}
+
+test "click Amplitude at 100 then Left targets Amplitude without a Tab" {
+    let ui = input<i32>()
+    let _ = frame_at(mut ui,signal_pair(72),0.0,false)
+    assert sent(route(mut ui,1,398.0,20.0),1,100)
+    let _ = frame_at(mut ui,signal_pair(100),1.0,false)
+    let _ = route(mut ui,3,398.0,20.0)
+    let _ = frame_at(mut ui,signal_pair(100),2.0,false)
+    // Moving over Frequency must not redirect the keyboard.
+    let _ = route(mut ui,6,200.0,60.0)
+    assert sent(route(mut ui,10,0.0,0.0),1,99)
+    let next = frame_at(mut ui,signal_pair(99),3.0,false)
+    assert next.ops[2].ink == 0xfff3f7fa && ui.controls[1].range.value == 3
+}
+
+test "only the focused retained scope repaints when modality alone changes" {
+    let ui = input<i32>()
+    let _ = frame_at(mut ui,signal_pair(100),0.0,false)
+    let _ = route(mut ui,1,398.0,20.0)
+    let _ = route(mut ui,3,398.0,20.0)
+    let clicked = frame_at(mut ui,signal_pair(100),1.0,false)
+    assert control_info(ui,0) is .Some(c) && c.focused && !c.focus_visible
+    assert clicked.ops[2].ink != 0xfff3f7fa
+    let limit = route(mut ui,11,0.0,0.0)
+    assert limit.status == 1 && limit.event.is_none()
+    let ring = frame_at(mut ui,signal_pair(100),2.0,false)
+    assert ring.ops[2].ink == 0xfff3f7fa && work(ui,1) == 1
+    assert control_info(ui,0) is .Some(k) && k.focus_visible
+    assert route(mut ui,11,0.0,0.0).status == 0
+    let _ = frame_at(mut ui,signal_pair(100),3.0,false)
+    assert work(ui,1) == 2
+    let _ = route(mut ui,1,398.0,20.0)
+    let _ = route(mut ui,3,398.0,20.0)
+    let again = frame_at(mut ui,signal_pair(100),4.0,false)
+    assert again.ops[2].ink == clicked.ops[2].ink && work(ui,1) == 1
+}
+
+priv fn named_button(id: i32, enabled: bool) -> Node<i32> {
+    control<i32>(button<i32>("Select",id,0xff92ebbc,.{}),id,"Profile ${id}",enabled)
+}
+
+priv fn choices(first: i32, second: i32, enabled: bool) -> Node<i32> {
+    // Keep the same cache key and revision to isolate identity invalidation.
+    retain<i32>(row<i32>([named_button(first,enabled),named_button(second,true)],.{}),1,0)
+}
+
+test "reordered buttons keep focus and capture but cannot activate a replacement under the pointer" {
+    let ui = input<i32>()
+    let _ = frame_at(mut ui,choices(1,2,true),0.0,false)
+    let _ = frame_at(mut ui,choices(1,2,true),1.0,false)
+    assert work(ui,1) == 1
+    let _ = route(mut ui,1,80.0,40.0)
+    let _ = frame_at(mut ui,choices(2,1,true),2.0,false)
+    assert control_info(ui,1) is .Some(k) && k.id == 1 && k.name == "Profile 1" &&
+           k.role is .Button && k.focused && k.captured && !k.focus_visible
+    assert route(mut ui,3,80.0,40.0).event.is_none()
+    assert sent(route(mut ui,9,0.0,0.0),1,1)
+    let f = frame_at(mut ui,choices(1,2,true),3.0,false)
+    assert f.ops[1].x == 4.0 && control_info(ui,0) is .Some(a) && a.focus_visible
+    let _ = route(mut ui,7,0.0,0.0)
+    assert sent(route(mut ui,9,0.0,0.0),2,1)
+    let _ = route(mut ui,8,0.0,0.0)
+    assert sent(route(mut ui,9,0.0,0.0),1,1)
+    let _ = route(mut ui,1,80.0,40.0)
+    let _ = frame_at(mut ui,choices(2,1,true),4.0,false)
+    assert sent(route(mut ui,3,310.0,40.0),1,1)
+    assert route(mut ui,3,310.0,40.0).event.is_none()
+}
+
+test "reordered slider drag uses the new bounds and current action until disabled" {
+    let ui = input<i32>()
+    let volume = control<i32>(fader(20),31,"Volume",true)
+    let _ = frame_at(mut ui,row<i32>([move volume,named_button(1,true)],.{}),0.0,false)
+    let _ = route(mut ui,1,80.0,40.0)
+    let moved = control<i32>(slider<i32>(.{value: 20,high: 100},42,0xff11aabb,.{}),31,"Volume",true)
+    let _ = frame_at(mut ui,row<i32>([named_button(1,true),move moved],.{}),1.0,false)
+    assert sent(route(mut ui,2,300.0,40.0),42,50)
+    let off = control<i32>(fader(50),31,"Volume",false)
+    let _ = frame_at(mut ui,move off,2.0,false)
+    assert route(mut ui,2,380.0,40.0).event.is_none()
+    assert route(mut ui,3,380.0,40.0).event.is_none()
+    assert route(mut ui,11,0.0,0.0).event.is_none()
+}
+
+priv fn fan_buttons(id: i32, enabled: bool) -> Node<i32> {
+    control<i32>(steps<i32>(.{value: 1,high: 3},id,0xff99eeff,.{}),id,"Fan",enabled)
+}
+
+test "removal and disable retire a captured repeat even if the ID returns before release" {
+    let ui = input<i32>()
+    for i in 0..2 {
+        let _ = frame_at(mut ui,fan_buttons(9,true),0.0,false)
+        assert work(ui,7) == 0
+        assert route(mut ui,1,372.0,40.0).status == 2 && work(ui,6) == 1
+        assert sent(route(mut ui,5,372.0,40.0),9,2)
+        assert control_info(ui,4) is .Some(up) && up.role is .Increase && up.id == 9 &&
+               up.name == "Increase Fan" && up.captured
+        let replacement = if i == 0 { fan_buttons(10,true) } else { fan_buttons(9,false) }
+        let _ = frame_at(mut ui,move replacement,1.0,false)
+        assert work(ui,6) == 0
+        assert route(mut ui,5,372.0,40.0).event.is_none()
+        let _ = frame_at(mut ui,fan_buttons(9,true),2.0,false)
+        assert route(mut ui,5,372.0,40.0).event.is_none()
+        assert route(mut ui,3,372.0,40.0).event.is_none()
+        assert route(mut ui,9,0.0,0.0).event.is_none()
+    }
+}
+
+test "duplicate IDs fail closed and disabled controls are skipped in both directions" {
+    let ui = input<i32>()
+    let _ = frame_at(mut ui,choices(7,8,true),0.0,false)
+    let _ = route(mut ui,1,80.0,40.0)
+    let _ = frame_at(mut ui,choices(7,7,true),1.0,false)
+    assert work(ui,7) == 7 && route(mut ui,7,0.0,0.0).status == 0
+    assert route(mut ui,3,80.0,40.0).event.is_none()
+    assert control_info(ui,0) is .Some(a) && !a.enabled && !a.focused && !a.captured
+    assert control_info(ui,1) is .Some(b) && !b.enabled
+    let _ = frame_at(mut ui,choices(7,8,false),2.0,false)
+    assert work(ui,7) == 0
+    let _ = route(mut ui,1,80.0,40.0)
+    assert route(mut ui,3,80.0,40.0).event.is_none()
+    let _ = route(mut ui,7,0.0,0.0)
+    assert sent(route(mut ui,9,0.0,0.0),8,1)
+    let _ = route(mut ui,8,0.0,0.0)
+    assert sent(route(mut ui,9,0.0,0.0),8,1)
+    assert control_info(ui,-1).is_none() && control_info(ui,2).is_none()
+}
+
+priv fn page_pair() -> Node<i32> {
+    row<i32>([
+        retain<i32>(pages<i32>(named_button(1,true),11,12),1,0),
+        retain<i32>(pages<i32>(named_button(2,true),21,22),2,0),
+    ],.{})
+}
+
+test "retained panes route pages by focus or hit location and reject malformed input" {
+    let ui = input<i32>()
+    let _ = frame_at(mut ui,page_pair(),0.0,false)
+    let _ = frame_at(mut ui,page_pair(),1.0,false)
+    assert work(ui,1) == 2
+    assert route(mut ui,12,0.0,0.0).status == 0
+    let _ = route(mut ui,8,0.0,0.0)
+    assert sent(route(mut ui,13,0.0,0.0),22,1)
+    assert route(mut ui,16,90.0,40.0).status == 1
+    assert route(mut ui,16,400.0,40.0).status == 0
+    assert sent(route(mut ui,14,90.0,40.0),11,1)
+    assert sent(route(mut ui,15,200.0,40.0),22,1)
+    assert route(mut ui,1,std.f64.NAN,40.0).status == 0
+    assert route(mut ui,15,10.0,std.f64.INFINITY).status == 0
+    assert route(mut ui,-1,0.0,0.0).status == 0 && route(mut ui,19,0.0,0.0).status == 0
+    assert sent(route(mut ui,9,0.0,0.0),2,1)
+}
+
+test "arrow and endpoint navigation stays within a group and preserves its part" {
+    let ui = input<i32>()
+    let wave = control<i32>(segments<i32>(["A","B","C"],0,5,0xffaabbcc,.{}),7,"Wave",true)
+    let _ = frame_at(mut ui,row<i32>([move wave,fan_buttons(8,true)],.{}),0.0,false)
+    let _ = route(mut ui,7,0.0,0.0)
+    assert sent(route(mut ui,11,0.0,0.0),5,1)
+    assert control_info(ui,1) is .Some(w) && w.id == 7 && w.part == 1 &&
+           w.name == "Wave B" && w.focus_visible
+    assert sent(route(mut ui,18,0.0,0.0),5,2)
+    assert route(mut ui,11,0.0,0.0).event.is_none()
+    assert sent(route(mut ui,17,0.0,0.0),5,0)
+    let _ = route(mut ui,8,0.0,0.0)
+    let _ = route(mut ui,8,0.0,0.0)
+    assert sent(route(mut ui,10,0.0,0.0),8,2)
+    assert sent(route(mut ui,17,0.0,0.0),8,1)
+    assert route(mut ui,10,0.0,0.0).event.is_none()
+    assert sent(route(mut ui,9,0.0,0.0),8,1)
+}
+
+test "control metadata applies through entrance wrappers in either order" {
+    let ui = input<i32>()
+    let first = enter<i32>(button<i32>("Go",2,0xffeab63a,.{}),key: 7)
+    let _ = frame_at(mut ui,control<i32>(move first,7,"Run",false),0.0,false)
+    assert control_info(ui,0) is .Some(off) && off.id == 7 && off.name == "Run" && !off.enabled
+    let _ = route(mut ui,1,200.0,40.0)
+    assert route(mut ui,3,200.0,40.0).event.is_none()
+    let second = enter<i32>(named_button(7,true),key: 7)
+    let _ = frame_at(mut ui,move second,1.0,false)
+    assert control_info(ui,0) is .Some(on) && on.id == 7 && on.enabled
+    assert work(ui,7) == 0
+}
+
+priv fn enable_pair(left: bool) -> Node<i32> {
+    let a = control<i32>(button<i32>("A",1,0xff11aadd,.{}),0,"A",left)
+    let b = control<i32>(button<i32>("B",2,0xff11aadd,.{}),0,"B",!left)
+    retain<i32>(row<i32>([move a,move b],.{}),2,0)
+}
+
+test "swapping positional enablement invalidates a retained hit table" {
+    let ui = input<i32>()
+    let _ = frame_at(mut ui,enable_pair(true),0.0,false)
+    let _ = route(mut ui,1,90.0,40.0)
+    let _ = frame_at(mut ui,enable_pair(true),1.0,false)
+    let _ = frame_at(mut ui,enable_pair(false),2.0,false)
+    assert route(mut ui,3,90.0,40.0).event.is_none()
+    assert work(ui,1) == 0 && control_info(ui,0) is .Some(a) && !a.enabled && !a.focused
+    let _ = route(mut ui,7,0.0,0.0)
+    assert sent(route(mut ui,9,0.0,0.0),2,1)
+}

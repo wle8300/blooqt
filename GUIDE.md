@@ -12,10 +12,51 @@ Run `./bootstrap.sh` from the repository root on an Apple silicon Mac with macOS
 | --- | --- | --- |
 | [Run.command](Run.command) | **Cabin climate** simulates two temperature zones. Drag the dials, hold the step buttons, link the zones with Sync or choose a fan level. | [Cabin](cabin/app.blood) |
 | [Gallery.command](Gallery.command) | **Signal studio** uses a slide and fade entrance for the header waveform. Change waveform, drag the sliders and watch the preview, period and RMS level update. | [Gallery](examples/gallery/app.blood) |
+| [Preferences.command](Preferences.command) | **Sound preferences** has twelve local audio profiles with independent volume and enablement. | [Preferences](examples/preferences/app.blood) |
 
-Tab and Shift-Tab move focus. Arrow keys step through a focused dial or slider. Space and Return activate a focused button, segment, checkbox or toggle. Cabin has no vehicle connection.
+Cabin has no vehicle connection. Preferences keeps its changes in memory and leaves system audio alone.
 
 The launchers verify the app signatures. When a synced folder adds Finder metadata, the launcher uses a verified local copy. See the [Cabin preview](docs/cabin-motion.mp4), [Cabin Metal capture](docs/benchmark/cabin.png) and [Signal studio screenshot](docs/gallery.png). The preview is a fixed-step recording of native Qt frames. Its 60 Hz timeline is independent of the performance measurements.
+
+## Keyboard and pointer input
+
+Click or tap a control to focus it. A pointer press hides the keyboard indicator. The next navigation or activation key reveals it, including an arrow at a slider limit. Moving over another control leaves keyboard focus alone. Compare Signal Studio [immediately after clicking 100%](docs/focus/click.png) and [after pressing Left](docs/focus/left.png). Frequency stays at 3 Hz.
+
+| Input | Effect |
+| --- | --- |
+| Tab or Shift-Tab | Move forward or backward in the current layout, skipping disabled controls and wrapping at either end. |
+| Space, Return or keypad Enter | Activate a focused button, segment, checkbox or switch once. |
+| Left or Down, Right or Up | Step a dial or slider by one unit, or select a neighbor in a segment or step group. |
+| Home or End | Move to a range endpoint or select the first or last option in the focused group. |
+| Page Up or Page Down | Move through a paged pane. With multiple panes, focus one of its controls first. |
+| Wheel over a paged pane | Page in the direction delivered by Qt. The host accumulates partial steps. |
+| Escape during a press | Cancel capture and stop repeating. Moving a button release outside its target also cancels the tap. |
+
+### Try Preferences with the keyboard
+
+Run `./build.sh preferences --dev` from the repository root. Start from a fresh instance. The [example](examples/preferences/app.blood) uses six profiles per page. The graph shows the selected preset’s equalizer curve.
+
+1. Press Page Down, Tab and Return to open **Studio** on page two. Volume starts at 50%.
+2. Press Shift-Tab twice and Right. Volume becomes 51%.
+3. Press Shift-Tab and Space. The profile turns off, preserving 51%. Tab now skips its disabled slider.
+4. Press Tab and Return to reset Studio to enabled at 50%. Press Tab to return to the list.
+
+![Preferences with Cinema selected](docs/focus/preferences.png)
+
+### Give a control an identity
+
+Static layouts can keep their existing declarations. In a changing list, give each interactive widget a stable positive integer derived from the model. Keep it unique within the window. Zero uses the traversal position. The ID space is independent of transition and retention keys.
+
+```blood
+let volume = bqt.slider<Action>(.{value: p.volume, high: 100}, .Volume, GOLD, basis: 56.0)
+bqt.control<Action>(move volume, 201 + 3*s.selected, "${spec.name} volume", p.enabled)
+```
+
+- Wrap a single interactive widget with [`control`](framework/identity.blood). Use a meaningful name, especially for sliders and icon-only actions. A dial or stepped selector takes one ID. The role and part distinguish the individual targets within it. Segment options use their option index. Give independently reorderable rows their own IDs.
+- Use `bqt.action<Action>(move content, .Select {id})` for a composite button made from static labels or artwork. Wrap the result with `control`. Use `bqt.pages<Action>(move pane, .Previous, .Next)` for discrete paging. Handle each action in the model and clamp at the ends. A page contains only the currently visible rows.
+- A press follows the ID across layout changes. Releasing over a replacement never activates it. Removal, disablement or an ID collision retires the old capture. All controls sharing a duplicate ID are disabled and the development host logs the conflict. Lost mouse grabs, focus loss and deactivation cancel repeats.
+- [`control_info(ui, index)`](framework/identity.blood) returns a copy of a target’s ID, role, part, name, enabled state, focus, ring visibility, capture and bounds in current Tab order, including disabled entries. The Qt accessibility tree and screen reader checks are planned for Phase 10.
+- [Input kinds](framework/input.blood) 1–11 and `Event<Action>` are unchanged. Kinds 12–13 page by keyboard, 14–15 page under the pointer, 16 probes a pane without changing state and 17–18 jump to range endpoints. Qt translates raw wheel input to discrete page requests. `ui_work` indices 6 and 7 report a held repeat and the first duplicate ID. No new C exports are required.
 
 ## Edit a running app
 
@@ -38,7 +79,7 @@ Each candidate must match the original generated C header, accept the live model
 
 Copy [examples/counter](examples/counter) into a new folder under `examples/`. Match the folder, package name and namespace. Run `./build.sh yourname --dev`.
 
-- Give `State` defaults and derive `Copy` and `std.Json`. Define a copyable `Action` enum. Check model invariants in `valid(s: State) -> bool` for hot reload.
+- Give `State` defaults and derive `std.Json`. Small value models can also derive `Copy`. Define a copyable `Action` enum. Check model invariants in `valid(s: State) -> bool` for hot reload.
 - Return the title, design size and minimum size from `window()`. Compose a `bqt.Node<Action>` tree in `view(s)`. Handle `bqt.Event<Action>` values in `update(mut s, e)`.
 - Use `row`, `column` and `space` for layout. Positive `basis` reserves scaled design units. Flexible children share remaining space by `weight`. Use `gap`, `inset_x`, `inset_y`, `radius` and ARGB `background` for panels.
 - [view.blood](framework/view.blood) contains the complete declarations. Existing controls include text, icons, toggles, buttons, steps and dials. [controls.blood](framework/controls.blood) implements the additional controls.
@@ -78,7 +119,7 @@ A direct drag, slider change, pending model update or running animation keeps sy
 - A single moving [dial](framework/dial_patch.blood) can update the sweep, the three pointer circles and the marks that changed color. Blood supplies at most 149 records. The host applies the records to its previous frame.
 - A single [toggle](framework/toggle_patch.blood) updates at most three records for its rail, knob and label. The text and hit targets stay in place. All three motion paths skip tree traversal and preserve the current track for interruption or reversal. A Sync action that moves a second control uses normal layout.
 - The [Qt host](host/main.cpp) validates the indices before updating the display list and the appropriate [layer](host/layers.hpp). A resize, input, mode change, competing animation, duplicate key, missing dial geometry or change in record count takes the normal rendering path. This includes linked temperature changes that move both dials. The renderer also checks that a moving pointer stays inside its cached layer.
-- Phase 8 keeps version 7 of the development interface. Restart an older host to load the new renderer. The app-facing Blood declarations are unchanged. Tracing, full redraw and full layout disable motion patches.
+- Phase 9 uses development interface version 8. Restart the host when upgrading. Older modules lack the new input and repeat queries. Tracing, full redraw and full layout disable motion patches.
 
 ## Declare motion in Blood
 
@@ -116,7 +157,7 @@ The [Blood timeline](framework/motion.blood) lives with the active input state. 
 
 Software rendering automatically uses the [tile renderer](host/tiles.hpp). `BQT_RENDERER=tiles` selects it explicitly. `BQT_FULL_REDRAW=1` rebuilds the render nodes independently of layout reuse. `BQT_TRACE=1 ./build.sh cabin --dev` includes changed nodes, generated mesh bytes or tile counts and image bytes. The reported renderer time excludes layout and GPU execution.
 
-Use simple filled contours for custom cubic artwork. Self-intersecting paths and compound fills with holes are outside this mesh renderer's scope. Control focus follows traversal order. Keep controls stable during gestures. Per-control screen-reader support, physical touchscreen tests and embedded GPU benchmarks remain open.
+Use simple filled contours for custom cubic artwork. Self-intersecting paths and compound fills with holes are outside this mesh renderer's scope. Per-control screen-reader support, physical touchscreen tests and embedded GPU benchmarks remain open.
 
 ## Benchmark
 
@@ -135,18 +176,25 @@ The software check and the Metal benchmark each use a single offscreen Qt Quick 
 ```sh
 ./build.sh cabin
 ./build.sh gallery
+./build.sh preferences
 ./Run.command --check
 ./Gallery.command --check
+./Preferences.command --check
 ./build.sh cabin --test
 ./build.sh gallery --test
 ./build.sh counter --test
+./build.sh preferences --test
+./build.sh gallery --gpu-test
+./build.sh preferences --gpu-test
+./bench/run.sh --verify-current
+./bench/run.sh --verify-current-metal
 ./tests/hot.sh
 ```
 
 - Each build checks and lints Blood and runs the native tests. The Cabin model suite covers 438,480 transitions and boundary cases. Release builds create ad hoc signed macOS bundles in `build/`.
-- `--test` uses offscreen software rendering. `--gpu-test` briefly opens a native test window and requires Metal. [Qt tests](tests/checks.hpp) cover touch, keyboard, held buttons, window sizes and exact comparisons of incremental and full renders on the same backend. [Parity tests](tests/retained.hpp) run 1,500 randomized frames through independent retained and full-layout Cabin instances. Motion patch tests check full-frame parity, simultaneous controls, reversal, zero-sweep transitions, toggle colors and undersized buffers. Cabin also exercises real-time animation, interruption, clock suspension and reduced motion. [Direct mesh tests](tests/direct_checks.hpp) and [packing tests](tests/mesh_checks.hpp) compare expanded triangle streams byte for byte and check buffer reuse. The switch tests expand both parts at 1×, 1.5×, 2× and 3×, checking that only triangles with coincident vertices disappear. [Raster tests](tests/tiles.hpp) compare against a fresh image at 1×, 1.5× and 2×.
-- The interactive development launcher and optional `--gpu-test` use the native window system. Use the benchmark above to verify Metal without a visible window.
-- [hot.sh](tests/hot.sh) edits disposable copies of all three apps. It checks recovery from a syntax error, incompatible state and a changed native record layout.
+- `--test` uses offscreen software rendering. `--gpu-test` runs the same interaction suite on an [offscreen Metal texture](tests/metal.hpp). It requires GPU access and rejects a visible window or platform handle. [Qt tests](tests/checks.hpp) cover touch, keyboard, held buttons, window sizes and exact comparisons of incremental and full renders on the same backend. [Parity tests](tests/retained.hpp) run 1,500 randomized frames through independent retained and full-layout Cabin instances. Motion patch tests check full-frame parity, simultaneous controls, reversal, zero-sweep transitions, toggle colors and undersized buffers. Cabin also exercises real-time animation, interruption, clock suspension and reduced motion. [Direct mesh tests](tests/direct_checks.hpp) and [packing tests](tests/mesh_checks.hpp) compare expanded triangle streams byte for byte and check buffer reuse. The switch tests expand both parts at 1×, 1.5×, 2× and 3×, checking that only triangles with coincident vertices disappear. [Raster tests](tests/tiles.hpp) compare against a fresh image at 1×, 1.5× and 2×.
+- The interactive launchers and `--dev` open desktop windows. Both test modes, `--check` and the benchmark audits use the offscreen Qt platform. Use `BQT_FOCUS_DIR=build/focus ./build.sh gallery --test` to capture the click and keyboard frames. The two `--verify-current` modes compare the current Cabin implementation to the archived Phase 8 build without replacing the timing reports.
+- [hot.sh](tests/hot.sh) edits disposable copies of all four apps. It checks recovery from syntax errors, incompatible state, a changed native record layout and an old module version. It also checks the duplicate ID warning.
 - Set `BQT_CACHE` to choose another build cache, or supply `blood` on PATH and set `QT_ROOT` to a compatible Qt SDK. See [notices](notices) for runtime licenses and upstream sources.
 
 ## 1.0-beta showcase requirement

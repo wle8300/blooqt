@@ -2,9 +2,9 @@
 
 [Bahasa](../languages.md) · [English](../../README.md) · [Peta jalan (bahasa Inggris)](../../ROADMAP.md)
 
-Buat antarmuka layar sentuh dengan [Blood](https://blood-lang.org/) dan gunakan Qt Quick untuk merendernya. Di Blood, Anda menentukan status, tampilan, tata letak, masukan, dan transisi. Program induk yang ditulis dalam C++17 meneruskan perintah penggambaran ke scene graph Qt. Anda tidak perlu menulis QML.
+Gunakan [Blood](https://blood-lang.org/) untuk membuat antarmuka yang mendukung layar sentuh, papan ketik, dan tetikus. Qt Quick menangani proses rendering. Di Blood, Anda menentukan status, tampilan, tata letak, masukan, dan transisi. Program induk yang ditulis dalam C++17 meneruskan perintah penggambaran ke scene graph Qt. Anda tidak perlu menulis QML.
 
-**Pratinjau pengembang Fase 8** · Apple silicon · macOS 15+ · Blood 0.0.28 · Qt 6.10.2
+**Pratinjau pengembang Fase 9** · Apple silicon · macOS 15+ · Blood 0.0.28 · Qt 6.10.2
 
 [Jelajahi 20 aplikasi](../../showcase/README.md) · [Tonton video panduan](../../showcase/media/tour.mp4) · [Baca panduan kerangka kerja](../../GUIDE.md) · [Lihat hasil uji kinerja](../../bench/README.md)
 
@@ -27,7 +27,7 @@ Semua aplikasi menggunakan data lokal. Misalnya, Anda bisa mengatur pencahayaan 
 
 ## Buat aplikasi pertama Anda
 
-Mulailah di direktori utama repositori. Kerangka kerja dan koleksi aplikasi menggunakan ruang kerja Blood yang terpisah, masing-masing dengan cache build sendiri. Direktori utama memuat versi yang digunakan untuk mengukur kinerja Cabin. Koleksi aplikasi juga mendukung grafis vektor, pemrosesan gestur, dan penyimpanan data sesi.
+Mulailah di direktori utama repositori. Kerangka kerja dan koleksi aplikasi menggunakan ruang kerja Blood yang terpisah, masing-masing dengan cache build sendiri. Ruang kerja di direktori utama kini menggunakan versi Fase 9. Data pengukuran Cabin yang disertakan membandingkan kinerja pada Fase 7 dan 8. Koleksi aplikasi juga mendukung grafis vektor, pemrosesan gestur, dan penyimpanan data sesi.
 
 ```sh
 ./bootstrap.sh
@@ -36,12 +36,15 @@ Mulailah di direktori utama repositori. Kerangka kerja dan koleksi aplikasi meng
 
 Edit [kode penghitung](../../examples/counter/app.blood) lalu simpan untuk mencoba fitur hot reload. Lihat [Cabin](../../cabin/app.blood) untuk contoh kenop yang bergerak selaras, penggunaan ulang tata letak, dan transisi. Untuk contoh bentuk gelombang interaktif, lihat [Signal Studio](../../examples/gallery/app.blood).
 
+Jalankan contoh mandiri [Preferences](../../examples/preferences/app.blood) dengan `./build.sh preferences --dev`. Di halaman kedua, pilih **Studio**, klik penggeser volume, lalu atur volume dengan tombol panah. Gunakan Tab dan Shift+Tab untuk berpindah antarkontrol.
+
 ## Verifikasi secara lokal
 
-Dari direktori utama repositori, jalankan pengujian native Blood dan pemeriksaan Qt untuk Cabin tanpa membuka jendela. Kemudian, buat ulang laporan dari sampel yang disertakan.
+Dari direktori utama repositori, jalankan pengujian native Blood dan pemeriksaan Qt untuk Cabin dan Preferences tanpa membuka jendela. Kemudian, buat ulang laporan dari sampel yang disertakan.
 
 ```sh
 ./build.sh cabin --test
+./build.sh preferences --test
 ./bench/pooled.sh
 ```
 
@@ -51,4 +54,4 @@ Dari direktori utama repositori, jalankan pengujian native Blood dan pemeriksaan
 
 Kode dan dokumentasi asli blooqt tersedia di bawah [Lisensi MIT](../../LICENSE). Blood, Qt, dan komponen pihak ketiga lainnya tetap menggunakan lisensi masing-masing. Lihat [pemberitahuan pihak ketiga](../../notices/).
 
-<!-- README.md sha256 0f6c43259f6be8e9ee4af218c0f4a22b5b16837a13dbc5a2c9d94381c83d2856 -->
+<!-- README.md sha256 aab96c2bed04fc6623bdfa351c41f4ceca7b9cc815a0a590557c8b8c7c5f9d00 -->

@@ -3,7 +3,7 @@ namespace app
 // Compiled only for development. The running generation serializes the model, never
 // references into its heap or transient control state. Fail closed on schema drift.
 @export("ui_abi")
-pub fn ui_abi() -> i32 { 7 }
+pub fn ui_abi() -> i32 { 8 }
 
 @export("ui_snapshot")
 pub fn ui_snapshot(id: u64, mut bytes: [u8]) -> i32 {

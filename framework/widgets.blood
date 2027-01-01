@@ -3,16 +3,29 @@ namespace bqt
 @derive(Copy)
 priv enum Light { Normal, Hover, Pressed, Focus, Disabled }
 
-priv fn register<M: Copy>(mut ui: Input<M>, hit: Hit<M>) -> Light {
-    let id = ui.controls.len().to_i32()
-    ui.controls.push(hit)
-    if !hit.enabled { return .Disabled }
-    light_at(ui.cursors,id)
+priv fn register<M: Copy>(mut ui: Input<M>, info: Control, role: Role, part: i32,
+                           fallback: str, move hit: Hit<M>) -> Light {
+    let id = if info.id > 0 { info.id } else { -1 - ui.controls.len().to_i32() }
+    let identity = Target {id,role,part}
+    hit.identity = identity
+    hit.enabled = hit.enabled && info.enabled && !(id > 0 && ui.scene.duplicates.contains(id))
+    let name = if info.name.is_empty() { fallback.clone() } else { info.name.clone() }
+    hit.name = match role {
+        .Decrease => if name.is_empty() { "Decrease" } else { "Decrease ${name}" },
+        .Increase => if name.is_empty() { "Increase" } else { "Increase ${name}" },
+        .Step => if name.is_empty() { "Step ${part}" } else { "${name} ${part}" },
+        .Segment => if info.name.is_empty() { name.clone() } else { "${name} ${fallback}" },
+        _ => move name,
+    }
+    let enabled = hit.enabled
+    ui.controls.push(move hit)
+    if !enabled { return .Disabled }
+    light_at(ui.cursors,identity)
 }
 
-priv fn light_at(cursor: Cursors, id: i32) -> Light {
+priv fn light_at(cursor: Cursors, id: Target) -> Light {
     if cursor.pressed == id && cursor.hover == id { return .Pressed }
-    if cursor.focus == id { return .Focus }
+    if cursor.keyboard && cursor.focus == id { return .Focus }
     if cursor.hover == id { return .Hover }
     .Normal
 }
@@ -26,13 +39,13 @@ priv fn face(light: Light) -> u32 {
     }
 }
 
-priv fn key<M: Copy>(mut g: Graphics, mut ui: Input<M>, x: f64, y: f64, side: f64,
+priv fn key<M: Copy>(mut g: Graphics, mut ui: Input<M>, info: Control, title: str, x: f64, y: f64, side: f64,
                       range: Range, action: M, up: bool) {
     let r = side / 2.0
     let hit = rect(x-r, y-r, side, side)
     let enabled = if up { range.value < range.high } else { range.value > range.low }
     let delta: i32 = if up { 1 } else { -1 }
-    let light = register(mut ui, Hit { box: hit, action, range, enabled,
+    let light = register(mut ui, info, if up { .Increase } else { .Decrease }, 0, title, Hit { box: hit, action, range, enabled,
         mode: .Repeat, target: if enabled { range.value + delta } else { range.value } })
     let edge: u32 = if light is .Focus { 0xffa4ecff } else { 0xff384652 }
     let ink: u32 = if enabled { 0xffedf4fc } else { 0xff63717f }
@@ -43,10 +56,10 @@ priv fn key<M: Copy>(mut g: Graphics, mut ui: Input<M>, x: f64, y: f64, side: f6
     if up { stroke(mut g, x, y-d, x, y+d, 2.0, ink) }
 }
 
-priv fn paint_toggle<M: Copy>(mut g: Graphics, mut ui: Input<M>, box: Rect, scale: f64,
+priv fn paint_toggle<M: Copy>(mut g: Graphics, mut ui: Input<M>, info: Control, box: Rect, scale: f64,
                                 title: str, checked: bool, action: M, accent: u32, spec: Transition) {
     let r = centered(box, box.w, std.f64.max(48.0, scale*60.0))
-    let light = register(mut ui, Hit {box: r, mode: .Activate, action,
+    let light = register(mut ui, info, .Toggle, 0, title, Hit {box: r, mode: .Activate, action,
         range: Range {value: 0, high: 1}, target: if checked { 0 } else { 1 }, enabled: true})
     let rail = toggle_rail(r,scale)
     if light is .Focus { fill(mut g, rect(rail.x-3.0, rail.y-3.0, rail.w+6.0, rail.h+6.0), 0xffebfaff, rail.h) }
@@ -70,9 +83,9 @@ priv fn paint_toggle<M: Copy>(mut g: Graphics, mut ui: Input<M>, box: Rect, scal
     }
 }
 
-priv fn paint_button<M: Copy>(mut g: Graphics, mut ui: Input<M>, box: Rect, scale: f64,
+priv fn paint_button<M: Copy>(mut g: Graphics, mut ui: Input<M>, info: Control, box: Rect, scale: f64,
                                title: str, action: M, accent: u32) {
-    let light = register(mut ui, Hit {box, mode: .Activate, action,
+    let light = register(mut ui, info, .Button, 0, title, Hit {box, mode: .Activate, action,
         range: Range {value: 0, high: 1}, target: 1, enabled: true})
     let pad = if light is .Focus { 4.0 } else { 1.0 }
     fill(mut g, box, accent, 18.0*scale)
@@ -80,13 +93,13 @@ priv fn paint_button<M: Copy>(mut g: Graphics, mut ui: Input<M>, box: Rect, scal
     label(mut g, box, title, Font {size: 26.0, align: .Center, ink: accent}, scale)
 }
 
-priv fn paint_steps<M: Copy>(mut g: Graphics, mut ui: Input<M>, box: Rect, scale: f64,
+priv fn paint_steps<M: Copy>(mut g: Graphics, mut ui: Input<M>, info: Control, box: Rect, scale: f64,
                               range: Range, action: M, accent: u32, spec: Transition) {
     let count = range.high - range.low
     if count < 1 || count > 128 { return }
     let size = std.f64.max(48.0, scale*56.0)
     let mid = box.y + box.h/2.0
-    key(mut g, mut ui, box.x+size/2.0, mid, size, range, action, false)
+    key(mut g, mut ui, info, "", box.x+size/2.0, mid, size, range, action, false)
     let indent = size + 14.0 * scale
     let width = (box.w-2.0*indent)/count.to_f64()
     let h = std.f64.max(9.0, scale*12.0)
@@ -96,7 +109,7 @@ priv fn paint_steps<M: Copy>(mut g: Graphics, mut ui: Input<M>, box: Rect, scale
     for i in 0..count {
         let n = range.low + i + 1
         let r = rect(box.x + indent + i.to_f64()*width, mid-size/2.0, width, size)
-        let light = register(mut ui, Hit {box: r, mode: .Activate, action, range,
+        let light = register(mut ui, info, .Step, n, "", Hit {box: r, mode: .Activate, action, range,
                                          target: n, enabled: true})
         let ink = step_ink(light,accent,level,n)
         let thick = if light is .Focus { h+6.0 } else { h }
@@ -108,20 +121,20 @@ priv fn paint_steps<M: Copy>(mut g: Graphics, mut ui: Input<M>, box: Rect, scale
         ui.timeline.patch = .Steps {run: StepRun {first: first.to_i32(), control, low: range.low,
                                                   count, accent, level}}
     }
-    key(mut g, mut ui, box.x+box.w-size/2.0, mid, size, range, action, true)
+    key(mut g, mut ui, info, "", box.x+box.w-size/2.0, mid, size, range, action, true)
 }
 
-priv fn paint_dial<M: Copy>(mut g: Graphics, mut ui: Input<M>, box: Rect, title: str, number: str,
+priv fn paint_dial<M: Copy>(mut g: Graphics, mut ui: Input<M>, info: Control, box: Rect, title: str, number: str,
                              unit: str, range: Range, action: M, accent: u32, spec: Transition) {
     if range.low >= range.high { return }
     let size = std.f64.min(box.w, box.h)
     let dial_box = centered(box, size, size)
-    let light = register(mut ui, Hit {box: dial_box, mode: .Drag, action, range,
+    let light = register(mut ui, info, .Dial, 0, title, Hit {box: dial_box, mode: .Drag, action, range,
                                        target: range.value, enabled: true})
     let cx = dial_box.x + size*0.5
     let cy = dial_box.y + size*0.487
     let radius = size*0.439
-    let direct = ui.cursors.pressed == ui.controls.len().to_i32()-1
+    let direct = ui.cursors.pressed == ui.controls[ui.controls.len()-1].identity
     let t = tween(mut ui.timeline, spec, fraction(range), direct)
     let rgb = accent & 0x00ffffff
     g.ops.push(Op {kind: 6, ink: rgb | 0x16000000, x: cx-radius*1.13, y: cy-radius*1.13,
@@ -156,6 +169,6 @@ priv fn paint_dial<M: Copy>(mut g: Graphics, mut ui: Input<M>, box: Rect, title:
     let side = std.f64.max(48.0, size*0.164)
     let y = dial_box.y + size*0.806
     let gap = (side + size*0.10)/2.0
-    key(mut g, mut ui, cx-gap, y, side, range, action, false)
-    key(mut g, mut ui, cx+gap, y, side, range, action, true)
+    key(mut g, mut ui, info, title, cx-gap, y, side, range, action, false)
+    key(mut g, mut ui, info, title, cx+gap, y, side, range, action, true)
 }

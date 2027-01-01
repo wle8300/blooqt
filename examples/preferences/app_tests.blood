@@ -1,0 +1,79 @@
+namespace preferences
+
+priv fn apply(mut s: State, action: Action, value: i32) {
+    update(mut s, bqt.Event<Action> {action, value})
+}
+
+test "every editor changes only the selected profile and Reset works when disabled" {
+    let s = State {}
+    let initial = defaults()
+    assert valid(s) && preset(6).name == "Studio" && initial[6].volume == 50
+    for id in 0..TOTAL {
+        let i = id.to_u64()
+        apply(mut s, .Select {id}, 1)
+        apply(mut s, .Volume, -1)
+        assert s.profiles[i].volume == 0
+        apply(mut s, .Volume, 101)
+        assert s.profiles[i].volume == 100
+        apply(mut s, .Enabled, 0)
+        apply(mut s, .Volume, 20)
+        assert !s.profiles[i].enabled && s.profiles[i].volume == 100
+        for j in 0..initial.len() {
+            if j != i { assert s.profiles[j] == initial[j] }
+        }
+        apply(mut s, .Reset, 1)
+        assert s.profiles == initial
+    }
+}
+
+test "paging keeps the active editor and a disabled profile retains its volume" {
+    let s = State {}
+    apply(mut s, .Previous, 1)
+    assert s.page == 0
+    apply(mut s, .Volume, 41)
+    apply(mut s, .Next, 1)
+    apply(mut s, .Next, 1)
+    assert s.page == 1 && s.selected == 0
+    apply(mut s, .Select {id: 6}, 1)
+    apply(mut s, .Volume, 53)
+    apply(mut s, .Enabled, 0)
+    apply(mut s, .Previous, 1)
+    apply(mut s, .Select {id: 0}, 1)
+    apply(mut s, .Reset, 1)
+    assert s.profiles[0].volume == 65
+    assert s.profiles[6] == Profile {volume: 53, enabled: false}
+    apply(mut s, .Next, 1)
+    apply(mut s, .Select {id: 6}, 1)
+    apply(mut s, .Enabled, 1)
+    assert s.profiles[6] == Profile {volume: 53}
+}
+
+test "reject invalid profiles during restore and ignore unknown selections" {
+    let s = State {}
+    apply(mut s, .Select {id: -1}, 1)
+    apply(mut s, .Select {id: TOTAL}, 1)
+    assert s.selected == 0 && valid(s)
+    assert !valid(State {profiles: []})
+    assert !valid(State {selected: TOTAL})
+    assert !valid(State {page: -1})
+    assert !valid(State {page: PAGES})
+    s.profiles[1].volume = 101
+    assert !valid(s)
+}
+
+test "changing pages and replacing the editor retire in-flight profile presses" {
+    let s = State {}
+    let ui = bqt.input<Action>()
+    let _ = bqt.render(mut ui, view(s), window(), 1080.0, 720.0)
+    let _ = bqt.route(mut ui, 1, 180.0, 197.0)
+    assert bqt.control_info(ui, 0) is .Some(first) && first.name == "Cinema" && first.captured
+    apply(mut s, .Next, 1)
+    let _ = bqt.render(mut ui, view(s), window(), 1080.0, 720.0)
+    assert bqt.control_info(ui, 0) is .Some(next) && next.name == "Studio" && !next.captured
+    assert bqt.route(mut ui, 3, 180.0, 197.0).event.is_none()
+
+    let _ = bqt.route(mut ui, 1, 938.0, 641.0)
+    apply(mut s, .Select {id: 6}, 1)
+    let _ = bqt.render(mut ui, view(s), window(), 1080.0, 720.0)
+    assert bqt.route(mut ui, 3, 938.0, 641.0).event.is_none()
+}

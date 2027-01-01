@@ -30,7 +30,7 @@ pub fn step_patch<M: Copy + std.Storable>(mut ui: Input<M>) -> Option<Vec<StepDe
     let level = sample(track,ui.timeline.ms)
     let changes: Vec<StepDelta> = []
     for i in 0..run.count {
-        let light = light_at(ui.cursors,run.control+i)
+        let light = light_at(ui.cursors,ui.controls[(run.control+i).to_u64()].identity)
         let n = run.low+i+1
         let ink = step_ink(light,run.accent,level,n)
         if ink != step_ink(light,run.accent,run.level,n) {

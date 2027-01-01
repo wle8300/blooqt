@@ -1,0 +1,112 @@
+namespace bqt
+
+/// The part distinguishes focusable children of one compound control.
+@derive(Copy, Eq)
+pub enum Role { Button, Toggle, Checkbox, Slider, Dial, Segment, Step, Decrease, Increase }
+
+@derive(Copy, Eq)
+priv struct Target {
+    // Positive for explicit identities, negative for static traversal slots.
+    id: i32 = 0
+    role: Role = .Button
+    part: i32 = 0
+}
+
+priv struct Control {
+    id: i32 = 0
+    name: str = ""
+    enabled: bool = true
+}
+
+/// Give a control a positive window-local ID. Zero opts into positional
+/// identity for static content. A compound widget owns its parts as one ID.
+pub fn control<M: Copy + std.Storable>(move child: Node<M>, id: i32, move name: str, enabled: bool) -> Node<M> {
+    bind_control(mut child, Control {id: if id > 0 { id } else { 0 }, name, enabled})
+    move child
+}
+
+// An entrance is transparent to input. The actual widget must own its ID
+// and disabled state, whichever order the author applies the two wrappers.
+priv fn bind_control<M: Copy + std.Storable>(mut child: Node<M>, move info: Control) {
+    child.has_controls = true
+    if child.body is .Enter {motion: _} {
+        bind_control(mut child.children[0],move info)
+    } else {
+        child.info = move info
+    }
+}
+
+/// Turn a static composition (for example, an icon and two labels) into a
+/// single button. Use control() on the result to supply a name and stable ID.
+pub fn action<M: Copy + std.Storable>(move child: Node<M>, action: M) -> Node<M> {
+    let style = Layout {basis: child.style.basis, weight: child.style.weight}
+    Node {has_controls: child.has_controls, body: .Action {action}, style, children: [move child]}
+}
+
+/// Opt a pane into Page Up/Down and wheel paging. The model decides the
+/// page size, bounds and content. This adds no extra Tab stop.
+pub fn pages<M: Copy + std.Storable>(move child: Node<M>, earlier: M, later: M) -> Node<M> {
+    let style = Layout {basis: child.style.basis, weight: child.style.weight}
+    Node {has_controls: child.has_controls, body: .Pages {earlier, later}, style, children: [move child]}
+}
+
+@derive(Copy)
+priv struct Pane<M: Copy> {
+    box: Rect
+    first: u64
+    end: u64
+    earlier: M
+    later: M
+}
+
+/// A value copy of a registered control, in traversal order. Zero denotes
+/// positional identity. Labels belong to Blood and never cross the C interface.
+pub struct ControlInfo {
+    id: i32
+    name: str
+    role: Role
+    part: i32
+    enabled: bool
+    focused: bool
+    focus_visible: bool
+    captured: bool
+    box: Rect
+}
+
+pub fn control_info<M: Copy>(ui: Input<M>, index: i32) -> Option<ControlInfo> {
+    if index < 0 || index.to_u64() >= ui.controls.len() { return .None }
+    let hit = ui.controls[index.to_u64()]
+    let focused = hit.identity == ui.cursors.focus
+    .Some(ControlInfo {
+        id: if hit.identity.id > 0 { hit.identity.id } else { 0 },
+        name: hit.name.clone(), role: hit.identity.role, part: hit.identity.part,
+        enabled: hit.enabled, focused, focus_visible: focused && ui.cursors.keyboard,
+        captured: hit.identity == ui.cursors.pressed, box: hit.box
+    })
+}
+
+priv fn locate<M: Copy>(items: Vec<Hit<M>>, target: Target) -> i32 {
+    if target.id == 0 { return -1 }
+    if target.id < 0 {
+        let i = -target.id - 1
+        if i.to_u64() < items.len() && items[i.to_u64()].enabled &&
+           items[i.to_u64()].identity == target { return i }
+        return -1
+    }
+    for i in 0..items.len() {
+        if items[i].identity == target && items[i].enabled { return i.to_i32() }
+    }
+    -1
+}
+
+// A captured control that disappears even for one frame is retired. Later
+// reuse of its ID must not revive a stale pointer sequence or keyboard focus.
+priv fn reconcile<M: Copy>(mut ui: Input<M>) {
+    let cursor = ui.cursors
+    if locate(ui.controls,cursor.pressed) < 0 { ui.cursors.pressed = Target {} }
+    if locate(ui.controls,cursor.focus) < 0 {
+        ui.cursors.focus = Target {}
+        ui.cursors.keyboard = false
+    }
+    if locate(ui.controls,cursor.hover) < 0 { ui.cursors.hover = Target {} }
+}

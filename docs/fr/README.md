@@ -2,9 +2,9 @@
 
 [Langues](../languages.md) · [English](../../README.md) · [Feuille de route (en anglais)](../../ROADMAP.md)
 
-Créez des interfaces tactiles en [Blood](https://blood-lang.org/) et confiez leur rendu à Qt Quick. En Blood, vous définissez l’état, les vues, la disposition des éléments, les interactions et les transitions. Un programme hôte en C++17 relie les commandes de dessin au graphe de scène de Qt. Vous n’avez pas besoin de QML.
+Créez en [Blood](https://blood-lang.org/) des interfaces utilisables au toucher, au clavier et à la souris. Qt Quick assure le rendu. En Blood, vous définissez l’état, les vues, la disposition des éléments, les interactions et les transitions. Un programme hôte en C++17 relie les commandes de dessin au graphe de scène de Qt. Vous n’avez pas besoin de QML.
 
-**Aperçu de la phase 8 pour les développeurs** · Apple silicon · macOS 15+ · Blood 0.0.28 · Qt 6.10.2
+**Aperçu de la phase 9 pour les développeurs** · Apple silicon · macOS 15+ · Blood 0.0.28 · Qt 6.10.2
 
 [Explorer les 20 applications](../../showcase/README.md) · [Voir la visite guidée](../../showcase/media/tour.mp4) · [Lire le guide du framework](../../GUIDE.md) · [Consulter les mesures de performance](../../bench/README.md)
 
@@ -27,7 +27,7 @@ Les applications utilisent des données locales. Vous pouvez par exemple régler
 
 ## Créer une première application
 
-Placez-vous à la racine du dépôt. Le framework et la galerie disposent chacun de leur propre espace de travail Blood et de leur propre cache de compilation. La racine contient la version utilisée pour les mesures de Cabin. La galerie ajoute des illustrations vectorielles, la gestion des gestes tactiles et le stockage des données de session.
+Placez-vous à la racine du dépôt. Le framework et la galerie disposent chacun de leur propre espace de travail Blood et de leur propre cache de compilation. L’espace de travail à la racine utilise désormais la version de la phase 9. Les mesures de performance de Cabin fournies comparent les phases 7 et 8. La galerie ajoute des illustrations vectorielles, la gestion des gestes tactiles et le stockage des données de session.
 
 ```sh
 ./bootstrap.sh
@@ -36,12 +36,15 @@ Placez-vous à la racine du dépôt. Le framework et la galerie disposent chacun
 
 Modifiez [le compteur](../../examples/counter/app.blood) et enregistrez le fichier pour essayer le rechargement à chaud. Consultez [Cabin](../../cabin/app.blood) pour voir comment synchroniser les cadrans, réutiliser la disposition des éléments et gérer les transitions. [Signal Studio](../../examples/gallery/app.blood) présente des formes d’onde interactives.
 
+Lancez l’exemple autonome [Preferences](../../examples/preferences/app.blood) avec `./build.sh preferences --dev`. Sur la deuxième page, sélectionnez **Studio**, cliquez sur le curseur de volume et réglez le volume avec les touches fléchées. Utilisez Tab et Maj+Tab pour passer d’une commande à l’autre.
+
 ## Effectuer les vérifications en local
 
-Depuis la racine du dépôt, exécutez les tests natifs de Blood et les vérifications de Qt avec rendu hors écran pour Cabin. Recréez ensuite le rapport à partir des échantillons fournis.
+Depuis la racine du dépôt, exécutez les tests natifs de Blood et les vérifications de Qt avec rendu hors écran pour Cabin et Preferences. Recréez ensuite le rapport à partir des échantillons fournis.
 
 ```sh
 ./build.sh cabin --test
+./build.sh preferences --test
 ./bench/pooled.sh
 ```
 
@@ -51,4 +54,4 @@ La [comparaison des phases 7 et 8](../benchmark/pooled.md) porte sur 39 168 imag
 
 Le code et la documentation d’origine de blooqt sont disponibles sous [licence MIT](../../LICENSE). Blood, Qt et les autres composants tiers conservent leurs licences respectives. Consultez les [mentions légales des composants tiers](../../notices/).
 
-<!-- README.md sha256 0f6c43259f6be8e9ee4af218c0f4a22b5b16837a13dbc5a2c9d94381c83d2856 -->
+<!-- README.md sha256 aab96c2bed04fc6623bdfa351c41f4ceca7b9cc815a0a590557c8b8c7c5f9d00 -->

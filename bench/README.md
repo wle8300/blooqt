@@ -38,7 +38,7 @@ Across both sessions, GPU p99 fell **8.3%**. The fan used less GPU time at the m
 
 - [The session](session.mm) owns one Qt application and one [QQuickWindow with QQuickRenderControl](https://doc.qt.io/qt-6/qquickrendercontrol.html). It requires the offscreen Qt platform. It never presents the window, requests macOS activation or moves the system pointer. A guard rejects a visible window or a native window handle.
 - Both versions draw to the same [Metal texture](https://doc.qt.io/qt-6/qquickrendertarget.html#fromMetalTexture) using a shared device and command queue. The Qt RHI backend is explicitly enabled. The timing run fails if the selected renderer is software, the wrong native path executes or a timing sample is missing.
-- The [Phase 7 snapshot](phase7-source.tar.gz) contains the original host, framework, Cabin, build script and environment from [commit 760cd19](https://github.com/wle8300/blooqt/tree/760cd19e1131f59bc263d4fe3ed719a2bd80ae50). The build verifies its SHA-256 before extraction. The [runner](run.sh) builds two release libraries with matching flags. Each module exports only the common trial function. Each trial starts with a new model, canvas, motion timeline and renderer nodes. The window, device, Qt caches and render target persist across trials.
+- The [Phase 7 snapshot](phase7-source.tar.gz) comes from [760cd19](https://github.com/wle8300/blooqt/tree/760cd19e1131f59bc263d4fe3ed719a2bd80ae50) and the [Phase 8 snapshot](phase8-source.tar.gz) from [86599e2](https://github.com/wle8300/blooqt/tree/86599e2e3335ee452c4f76ba9d039d8433857106). Each contains that commit’s host, framework, Cabin, build script and environment. The [runner](run.sh) checks both SHA-256 digests before extracting the corresponding sources and builds both release libraries with matching flags. Each module exports only the common trial function. Each trial starts with a new model, canvas, motion timeline and renderer nodes. The window, device, Qt caches and render target persist across trials.
 - The runner measures Phase 7 again in the same session as Phase 8. Earlier measurements can differ with system load. Platform fonts may differ from the native launcher.
 
 ## Matched inputs
@@ -65,7 +65,7 @@ Each paired run starts with four warm-up gestures per workload before 16 timed g
 
 ## Reproduction
 
-After [bootstrap](../GUIDE.md), run these commands in the project root.
+After [bootstrap](../GUIDE.md), run these commands in the project root. The historical benchmark always uses the two pinned snapshots. Run `--build` once after upgrading from the original Phase 8 runner to populate its separate cache.
 
 ```sh
 ./bench/run.sh --build
@@ -76,3 +76,12 @@ After [bootstrap](../GUIDE.md), run these commands in the project root.
 The default run covers 24 pairs. Save the output before repeating with `BQT_RUNS=48 ./bench/run.sh --measure`. Each invocation uses one offscreen window. To recompute the combined report from the two checked-in captures, run [`./bench/pooled.sh`](pooled.sh). It validates the two CSV files separately and offsets only the second session’s run numbers before computing percentiles from individual frames.
 
 The software check runs the audit alone and leaves the saved benchmark intact. `./bench/run.sh` builds and measures in one step. Measurements replace files in `build/benchmark/` only after verification. `BQT_RUNS` and `BQT_GESTURES` accept even counts from 2 to 1000. To regenerate the report without launching Qt, use `./bench/report.sh build/benchmark/raw.csv`. Set `BQT_CAPTURE_DIR` to an empty directory for an optional preview sequence after the last measurement.
+
+## Check the current checkout against Phase 8
+
+```sh
+./bench/run.sh --verify-current          # Software
+./bench/run.sh --verify-current-metal    # Metal device required
+```
+
+Each command builds the pinned Phase 8 sources and the working tree, including local edits, in a separate cache directory. Both modules share one offscreen render target for the 92-frame Cabin audit above with animations enabled. The drawing records, labels and every pixel must match exactly. The Metal check also verifies the native rendering path and texture counts. These commands print the audit result and leave the timing reports untouched. They cover the original pointer gestures. Run the app tests in the [framework guide](../GUIDE.md) for keyboard and focus behavior.

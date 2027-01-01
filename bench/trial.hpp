@@ -4,6 +4,12 @@
 #include <cstdio>
 class QQuickWindow;
 
+// Only 7 and 8 are historical measurements. The third module is always an
+// untimed build of the current checkout, including any local changes.
+inline const char* sourceName(int slot) {
+    return slot==7 ? "Phase 7" : slot==8 ? "Phase 8" : "Working tree";
+}
+
 // Two extra untimed sequences exercise texture invalidation and reactivation.
 struct AuditStep { int deltaMS, x, y; };
 inline constexpr AuditStep auditSteps[]={

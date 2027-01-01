@@ -3,21 +3,24 @@ namespace bqt
 @derive(Copy)
 priv enum Mode { Activate, Repeat, Drag, Slide }
 
-@derive(Copy)
 priv struct Hit<M: Copy> {
     box: Rect, mode: Mode, action: M, range: Range, target: i32, enabled: bool
     padding: f64 = 0.0
+    identity: Target = Target {}
+    name: str = ""
 }
 
 @derive(Copy, Eq)
 priv struct Cursors {
-    pressed: i32 = -1
-    hover: i32 = -1
-    focus: i32 = -1
+    pressed: Target = Target {}
+    hover: Target = Target {}
+    focus: Target = Target {}
+    keyboard: bool = false
 }
 
 pub struct Input<M: Copy> {
     priv controls: Vec<Hit<M>>
+    priv panes: Vec<Pane<M>>
     priv cursors: Cursors
     priv timeline: Timeline
     priv scene: Retained<M>
@@ -25,7 +28,7 @@ pub struct Input<M: Copy> {
 }
 
 pub fn input<M: Copy>() -> Input<M> {
-    Input { controls: [], cursors: Cursors {}, timeline: timeline(),
+    Input { controls: [], panes: [], cursors: Cursors {}, timeline: timeline(),
             scene: retained<M>(), faces: Faces {entries: []} }
 }
 
@@ -73,83 +76,139 @@ priv fn slide_value<M: Copy>(h: Hit<M>, x: f64) -> i32 {
     (low + std.f64.round(t * (h.range.high.to_f64() - low))).to_i32()
 }
 
-/// 1..6 pointer down, move, up, cancel, repeat, hover. 7..11 tab, backtab,
-/// activate, decrement, increment. Return 2 arms the native repeat timer.
-pub fn route<M: Copy>(mut state: Input<M>, kind: i32, x: f64, y: f64) -> Response<M> {
-    state.timeline.patch = .Idle
-    let count = state.controls.len().to_i32()
-    let cursor = state.cursors
-    if kind == 4 {
-        state.cursors.pressed = -1
-        state.cursors.hover = -1
-        return reply<M>(.None, 1)
+priv fn page<M: Copy>(mut state: Input<M>, kind: i32, x: f64, y: f64) -> Response<M> {
+    let keyboard = kind == 12 || kind == 13
+    let focus = if keyboard { locate(state.controls,state.cursors.focus) } else { -1 }
+    // Children are registered first, so a nested pane gets first refusal.
+    for pane in state.panes {
+        if keyboard {
+            if state.panes.len() > 1 && (focus < 0 || focus.to_u64() < pane.first ||
+                                         focus.to_u64() >= pane.end) { continue }
+        } else if !contains(pane.box,x,y) { continue }
+        if kind == 16 { return reply<M>(.None,1) }
+        if keyboard { state.cursors.keyboard = true }
+        let action = if kind == 12 || kind == 14 { pane.earlier } else { pane.later }
+        return reply<M>(.Some(Event {action,value: 1}),1)
     }
-    if count == 0 { return reply<M>(.None, 0) }
+    reply<M>(.None,0)
+}
+
+priv fn keyboard<M: Copy>(mut state: Input<M>, kind: i32) -> Response<M> {
+    let count = state.controls.len().to_i32()
+    let index = locate(state.controls,state.cursors.focus)
     if kind == 7 || kind == 8 {
-        let index = cursor.focus
         for _ in 0..count {
             if kind == 7 { index = (index + 1) % count }
             else { index = if index <= 0 { count - 1 } else { index - 1 } }
             if state.controls[index.to_u64()].enabled {
-                state.cursors.focus = index
-                return reply<M>(.None, 1)
+                state.cursors.focus = state.controls[index.to_u64()].identity
+                state.cursors.keyboard = true
+                return reply<M>(.None,1)
             }
         }
-        return reply<M>(.None, 0)
+        return reply<M>(.None,0)
     }
-    if kind >= 9 && kind <= 11 && cursor.focus >= 0 && cursor.focus < count {
-        let h = state.controls[cursor.focus.to_u64()].clone()
-        if !h.enabled { return reply<M>(.None, 0) }
-        if h.mode is .Drag | .Slide {
-            if kind == 9 { return reply<M>(.None, 0) }
-            let v = std.num.clamp(h.range.value, h.range.low, h.range.high)
-            if kind == 10 && v > h.range.low { return send(h, v - 1, 1) }
-            if kind == 11 && v < h.range.high { return send(h, v + 1, 1) }
-            // Already at this limit, with keyboard focus unchanged.
-            return reply<M>(.None, 0)
+    if index < 0 { return reply<M>(.None,0) }
+    let h = state.controls[index.to_u64()]
+    if h.mode is .Drag | .Slide {
+        if kind == 9 { return reply<M>(.None,0) }
+        let reveal = !state.cursors.keyboard
+        state.cursors.keyboard = true
+        let v = std.num.clamp(h.range.value,h.range.low,h.range.high)
+        if kind == 10 && v > h.range.low { return send(h,v-1,1) }
+        if kind == 11 && v < h.range.high { return send(h,v+1,1) }
+        if kind == 17 && v > h.range.low { return send(h,h.range.low,1) }
+        if kind == 18 && v < h.range.high { return send(h,h.range.high,1) }
+        // The first arrow at a limit reveals the ring without an app event.
+        return reply<M>(.None,if reveal { 1 } else { 0 })
+    }
+    // Move only within the focused group. An adjacent group can carry the
+    // same message type, and a step selector also has separate +/- buttons.
+    if kind != 9 && h.identity.role is .Segment | .Step {
+        let low = if h.identity.role is .Step { h.range.low + 1 } else { 0 }
+        let high = h.range.high
+        let target = h.target
+        if kind == 10 && target > low { target -= 1 }
+        if kind == 11 && target < high { target += 1 }
+        if kind == 17 { target = low }
+        if kind == 18 { target = high }
+        let reveal = !state.cursors.keyboard
+        state.cursors.keyboard = true
+        if target == h.target { return reply<M>(.None,if reveal { 1 } else { 0 }) }
+        let next = index + (target-h.target)
+        if next < 0 || next >= count { return reply<M>(.None,0) }
+        let other = state.controls[next.to_u64()]
+        if !other.enabled || other.identity.role != h.identity.role || other.target != target {
+            return reply<M>(.None,0)
         }
-        if kind == 9 { return send(h, h.target, 1) }
-        return reply<M>(.None, 0)
+        state.cursors.focus = other.identity
+        return send(other,target,1)
     }
-    let at = pick(state.controls, x, y)
+    if kind != 9 { return reply<M>(.None,0) }
+    state.cursors.keyboard = true
+    send(h,h.target,1)
+}
+
+/// 1..6 pointer down, move, up, cancel, repeat, hover. 7..11 tab, backtab,
+/// activate, decrement, increment. 12..16 previous/next page by keyboard,
+/// previous/next page under the pointer, pane probe. 17..18 Home and End.
+/// Status 0 passes through, 1 is handled and 2 arms the native repeat timer.
+pub fn route<M: Copy>(mut state: Input<M>, kind: i32, x: f64, y: f64) -> Response<M> {
+    if kind < 1 || kind > 18 { return reply<M>(.None,0) }
+    if ((kind <= 6 && kind != 4) || (kind >= 14 && kind <= 16)) &&
+       (!std.f64.is_finite(x) || !std.f64.is_finite(y)) { return reply<M>(.None,0) }
+    if kind == 16 { return page(mut state,kind,x,y) }
+    state.timeline.patch = .Idle
+    let cursor = state.cursors
+    if kind == 4 {
+        state.cursors.pressed = Target {}
+        state.cursors.hover = Target {}
+        return reply<M>(.None,1)
+    }
+    if kind >= 12 && kind <= 15 {
+        return page(mut state,kind,x,y)
+    }
+    if kind >= 7 { return keyboard(mut state,kind) }
+    let index = pick(state.controls,x,y)
+    let at = if index < 0 { Target {} } else { state.controls[index.to_u64()].identity }
     if kind == 1 || kind == 6 {
         state.cursors.hover = at
-        if kind == 6 { return reply<M>(.None, if cursor.hover != at { 1 } else { 0 }) }
-        state.cursors.focus = -1
+        if kind == 6 { return reply<M>(.None,if cursor.hover != at { 1 } else { 0 }) }
+        state.cursors.keyboard = false
+        state.cursors.focus = at
         state.cursors.pressed = at
-        if at < 0 { return reply<M>(.None, 1) }
-        let h = state.controls[at.to_u64()].clone()
-        if h.mode is .Slide { return send(h, slide_value(h, x), 1) }
+        if index < 0 { return reply<M>(.None,1) }
+        let h = state.controls[index.to_u64()]
+        if h.mode is .Slide { return send(h,slide_value(h,x),1) }
         if h.mode is .Drag {
-            return send(h, angle_value(h.box, h.range, x, y, true) ?? h.range.value, 1)
+            return send(h,angle_value(h.box,h.range,x,y,true) ?? h.range.value,1)
         }
-        return reply<M>(.None, if h.mode is .Repeat { 2 } else { 1 })
+        return reply<M>(.None,if h.mode is .Repeat { 2 } else { 1 })
     }
-    if cursor.pressed < 0 || cursor.pressed >= count { return reply<M>(.None, 0) }
-    let h = state.controls[cursor.pressed.to_u64()].clone()
+    let held = locate(state.controls,cursor.pressed)
+    if held < 0 { return reply<M>(.None,0) }
+    let h = state.controls[held.to_u64()]
     if kind == 3 {
-        state.cursors.pressed = -1
+        state.cursors.pressed = Target {}
         state.cursors.hover = at
-        if h.enabled && at == cursor.pressed && !(h.mode is .Drag | .Slide) {
-            return send(h, h.target, 1)
-        }
-        return reply<M>(.None, 1)
+        if at == cursor.pressed && !(h.mode is .Drag | .Slide) { return send(h,h.target,1) }
+        return reply<M>(.None,1)
     }
     if kind == 2 {
         state.cursors.hover = at
         if h.mode is .Slide {
-            let n = slide_value(h, x)
-            if n != h.range.value { return send(h, n, 1) }
+            let n = slide_value(h,x)
+            if n != h.range.value { return send(h,n,1) }
         }
         if h.mode is .Drag {
-            if angle_value(h.box, h.range, x, y, false) is .Some(n) && n != h.range.value {
-                return send(h, n, 1)
+            if angle_value(h.box,h.range,x,y,false) is .Some(n) && n != h.range.value {
+                return send(h,n,1)
             }
         }
-        return reply<M>(.None, if cursor.hover != at { 1 } else { 0 })
+        return reply<M>(.None,if cursor.hover != at { 1 } else { 0 })
     }
-    if kind == 5 && h.mode is .Repeat && h.enabled && cursor.hover == cursor.pressed {
-        return send(h, h.target, 1)
+    if kind == 5 && h.mode is .Repeat && cursor.hover == cursor.pressed && at == cursor.pressed {
+        return send(h,h.target,1)
     }
-    reply<M>(.None, 0)
+    reply<M>(.None,0)
 }

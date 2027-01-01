@@ -97,9 +97,9 @@ public:
             qWarning("ABI check trapped: %s", message ? message : "unknown");
             return false;
         }
-        if (version != 7)
-            qWarning("Expected UI ABI 7, got %d", version);
-        return version == 7;
+        if (version != 8)
+            qWarning("Expected UI ABI 8, got %d", version);
+        return version == 8;
     }
 };
 

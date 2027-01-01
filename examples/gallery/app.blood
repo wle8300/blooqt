@@ -99,11 +99,12 @@ priv fn preview(s: State) -> bqt.Node<Action> {
 priv fn parameter(move name: str, move value: str, range: bqt.Range, action: Action) -> bqt.Node<Action> {
     bqt.column<Action>([
         bqt.row<Action>([
-            bqt.text<Action>(move name, .{size: 20.0}, .{}),
+            bqt.text<Action>(name.clone(), .{size: 20.0}, .{}),
             bqt.text<Action>(move value, .{size: 21.0, ink: MINT, weight: 600.0, align: .Right}, basis: 94.0),
         ], basis: 28.0),
-        bqt.slider<Action>(range, action, MINT,
-                           transition: .{key: if action is .Amplitude { 2 } else { 3 }, duration_ms: 130}),
+        bqt.control<Action>(bqt.slider<Action>(range, action, MINT,
+            transition: .{key: if action is .Amplitude { 2 } else { 3 }, duration_ms: 130}),
+            if action is .Amplitude { 10 } else { 11 }, move name, true),
     ], basis: 74.0)
 }
 

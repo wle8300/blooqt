@@ -26,10 +26,11 @@ struct Target final : Surface {
     QImage pixels;
     const bool metal;
     const QString directory;
+    const int baseline;
     std::vector<QImage> reference;
     qint64 changed=0;
     int peak=0, verified=0;
-    Target(bool gpu,QString path):metal(gpu),directory(path) {
+    Target(bool gpu,QString path,int base):metal(gpu),directory(path),baseline(base) {
         const QSize size(1000,620);
         win.resize(size);
         win.contentItem()->setSize(size);
@@ -84,7 +85,7 @@ struct Target final : Surface {
         return pixels;
     }
     void verify(const QImage& img,int phase,int index) override {
-        if(phase==7) {
+        if(phase==baseline) {
             reference.push_back(img.copy());
             return;
         }
@@ -103,7 +104,9 @@ struct Target final : Surface {
         peak=std::max(peak,maxDelta);
         changed+=diff;
         ++verified;
-        if(maxDelta>2) {
+        // The historical renderer change rounded some channels differently.
+        // The current pointer path should match Phase 8 exactly.
+        if(maxDelta>(baseline==7 ? 2 : 0)) {
             ref.save(directory+"/reference.png");
             img.save(directory+"/difference.png");
             reject("Visual mismatch in frame %d, %lld pixels, peak channel change %d",index,diff,maxDelta);
@@ -123,30 +126,37 @@ int main(int argc,char** argv) {
         if(argc!=6) return 2;
         const QString root=QString::fromLocal8Bit(argv[1]);
         const QString dir=QString::fromLocal8Bit(argv[2]);
-        const bool check=QByteArray(argv[3])=="check";
-        const int runs=check ? 0 : std::atoi(argv[4]), samples=std::atoi(argv[5]);
-        if((!check && (QByteArray(argv[3])!="animated" || runs<2 || runs%2)) ||
+        const QByteArray mode=argv[3];
+        const bool current=mode=="verify-current" || mode=="verify-current-metal";
+        const bool software=mode=="check" || mode=="verify-current";
+        const bool timed=mode=="animated";
+        const int baseline=current ? 8 : 7;
+        if(!current && !timed && !software) return 2;
+        const int runs=timed ? std::atoi(argv[4]) : 0, samples=std::atoi(argv[5]);
+        if((timed && (runs<2 || runs%2)) ||
             samples<2 || samples%2) return 2;
         qputenv("QT_QPA_PLATFORM","offscreen");
-        if(check) qputenv("QT_QUICK_BACKEND","software");
+        if(software) qputenv("QT_QUICK_BACKEND","software");
         else qputenv("QT_QUICK_BACKEND","rhi");
         QCoreApplication::setAttribute(Qt::AA_PluginApplication);
         QGuiApplication app(argc,argv);
         if(app.platformName()!="offscreen") reject("Offscreen platform required");
-        QQuickWindow::setGraphicsApi(check ? QSGRendererInterface::Software : QSGRendererInterface::Metal);
+        QQuickWindow::setGraphicsApi(software ? QSGRendererInterface::Software : QSGRendererInterface::Metal);
         std::array<QLibrary,2> modules;
         decltype(&bqt_trial) trial[2]{};
         for(int i=0;i<2;++i) {
-            const int v=7+i;
+            const int v=baseline+i;
             auto& module=modules[i];
             module.setFileName(root+QString("/v%1/cabin.dylib").arg(v));
             module.setLoadHints(QLibrary::PreventUnloadHint);
             trial[i]=reinterpret_cast<decltype(&bqt_trial)>(module.resolve("bqt_trial"));
-            if(!trial[i]) reject("Phase %d unavailable: %s",v,qPrintable(module.errorString()));
+            if(!trial[i]) reject("%s unavailable: %s",sourceName(v),qPrintable(module.errorString()));
         }
         qputenv("BQT_AUDIT_PATH",dir.toUtf8());
         auto log=append(dir+"/system.txt"), rows=append(dir+"/raw.csv");
-        Target target(!check,dir);
+        std::fprintf(log.get(),"%s vs %s, %s.\n",sourceName(baseline),sourceName(baseline+1),
+                     software ? "software" : "Metal");
+        Target target(!software,dir,baseline);
         // Pair zero audits two whole gestures per control. Calibration,
         // captures and pixel checks are entirely outside the measured trials.
         for(int run=0;run<=runs;++run) {
@@ -156,11 +166,12 @@ int main(int argc,char** argv) {
             for(int i=0;i<2;++i) {
                 const int slot=(run==0 || run%2) ? i : 1-i;
                 if(trial[slot](target.win,target,run,n,run ? rows.get() : nullptr,log.get(),digest[slot])!=0 ||
-                    digest[slot].size()!=frames*64) reject("Phase %d trial failed",7+slot);
+                    digest[slot].size()!=frames*64) reject("%s trial failed",sourceName(baseline+slot));
                 QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);
                 target.frame();
             }
-            if(digest[0]!=digest[1]) reject("Phase 7 and 8 display lists diverged");
+            if(digest[0]!=digest[1]) reject("%s and %s display lists diverged",
+                                           sourceName(baseline),sourceName(baseline+1));
             if(run==0) {
                 if(target.verified!=frames || target.reference[0]==target.reference[5]) reject("Missing animation frames");
                 target.reference.clear();
@@ -170,9 +181,9 @@ int main(int argc,char** argv) {
             std::fprintf(log.get(),"Pair %d matched %d Blood frames.\n",run,frames);
             std::fflush(log.get());
             std::fprintf(stderr,"Offscreen %s %s %d/%d passed (%d matched frames)\n",
-                         check ? "software" : "Metal",run ? "pair" : "audit",run,runs,frames);
+                         software ? "software" : "Metal",run ? "pair" : "audit",run,runs,frames);
         }
-        if(!check && qEnvironmentVariableIsSet("BQT_CAPTURE_DIR")) {
+        if(timed && qEnvironmentVariableIsSet("BQT_CAPTURE_DIR")) {
             QByteArray unused;
             if(trial[1](target.win,target,-1,0,nullptr,log.get(),unused)) return 2;
         }

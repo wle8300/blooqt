@@ -98,11 +98,27 @@ mv "$fixture/graphics" framework/graphics.blood
 await_marker 'BQT_RELOAD installed' 4
 await_marker 'BQT_TEST labels COUNT C|1|Reset|Add one' 2
 
-stop_host
-check_totals 4 3
-echo 'Hot reload passed. Four swaps preserved the count through syntax, state and native interface errors.'
+# A stale module can have the same C header but different input semantics.
+cp host/state.blood "$fixture/state"
+sed 's/ui_abi() -> i32 { 8 }/ui_abi() -> i32 { 7 }/' "$fixture/state" > "$fixture/change"
+mv "$fixture/change" host/state.blood
+await_marker 'Expected UI ABI 8, got 7' 1
+await_marker 'BQT_RELOAD failed' 4
+mv "$fixture/state" host/state.blood
+await_marker 'BQT_RELOAD installed' 5
+await_marker "BQT_TEST labels COUNT C|1|Reset|Add one" 3
 
-# Restore non-default state in both complete apps after editing a view.
+# Both buttons use the same explicit ID. The warning must be visible even
+# when tracing is disabled, and a corrected view must restore cleanly.
+edit '/bqt.button<Action>/s/\(bqt.button<Action>.*)\),$/bqt.control<Action>(\1, 42, "Command", true),/'
+await_marker 'Duplicate control ID 42' 1
+await_marker 'BQT_RELOAD installed' 6
+install_label D 7 4
+stop_host
+check_totals 7 4
+echo 'Hot reload preserved state through syntax, schema, header and ABI errors and flagged duplicate IDs.'
+
+# Restore non-default state after editing a view.
 check_app() {
     local target=$1 point=$2 source=$3 old=$4 changed=$5 expected=$6
     log="$fixture/$target.log"
@@ -122,3 +138,4 @@ check_app() {
 }
 check_app cabin 681,564 cabin/app.blood "Fan speed" "Blower" 'Blower|4'
 check_app gallery 955,218 examples/gallery/app.blood "Signal preview" "Scope" 'Scope|Square'
+check_app preferences 863,533 examples/preferences/app.blood "Output volume" "Output level" 'Output level|75%'

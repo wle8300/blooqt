@@ -4,7 +4,7 @@
 
 **Goal** — Write one interface in Blood and use it with a keyboard, mouse, trackpad, touch or assistive technology. The shared Qt Quick host handles platform integration. App authors should need no QML, custom C++ or per-OS branches.
 
-The [Phase 8 preview](bench/README.md) runs on Apple silicon. The separate [20-app showcase](showcase/README.md) still uses Phase 7. The phases below describe planned work. The documentation and build work can proceed alongside input changes.
+The [Phase 9 preview](GUIDE.md#keyboard-and-pointer-input) runs on Apple silicon. The separate [20-app showcase](showcase/README.md) still uses Phase 7. Phase 10 is next. The documentation and build work can proceed alongside input changes.
 
 ## Immediate priority — documentation in more languages
 
@@ -15,17 +15,19 @@ The [Phase 8 preview](bench/README.md) runs on Apple silicon. The separate [20-a
 
 ## Phase 9 — focus and control identity
 
-- [ ] **First regression** — In [Signal Studio](tests/checks.hpp), click Amplitude at 100%, then press Left without Tab. Amplitude must become 99%, Frequency must stay fixed and the focus ring must appear. Test Tab and Shift-Tab independently. Add a matching [Blood routing](framework/input.blood) test.
-- [ ] Focus enabled controls on primary press. Hover never moves focus. Track keyboard focus visibility separately so [retained content](framework/retain.blood) repaints when the input method changes. Cover disabled controls, release outside, grab loss, deactivation and cancellation of held repeats. Keep this fix within the current native interface.
-- [ ] Add optional stable control IDs, independent of traversal position and animation keys. Store accessible names and roles alongside IDs. Detect duplicates in development. Focus and capture follow a reordered item. Removal or disabling cancels capture and repeat before release can reach a replacement.
-- [ ] Start **Preferences** as a standalone Blood example with enough profiles to require scrolling, an enabled toggle, a volume slider and Reset. Keep Reset available when the selected profile is disabled. Test reorder and removal during a press.
+[Verification results and offscreen commands](docs/phase9.md)
+
+- [x] In [Signal Studio](tests/checks.hpp), [click Amplitude at 100%](docs/focus/click.png) and [press Left](docs/focus/left.png) without Tab. Amplitude becomes 99%, Frequency stays at 3 Hz and the ring appears. [Blood routing tests](framework/focus_tests.blood) cover the same interaction.
+- [x] Primary press sets focus. Hover leaves it alone. Tab and Shift-Tab skip disabled controls. The [retained renderer](framework/retain.blood) tracks ring visibility. [Qt tests](tests/native_focus.hpp) cover outside release, lost grabs, deactivation, Escape and repeat cancellation.
+- [x] [Stable IDs](framework/identity.blood) keep focus and capture through a reorder. The framework records names and roles, disables duplicate IDs and retires missing or disabled targets before another repeat or release. The development host reports conflicts.
+- [x] [Sound preferences](examples/preferences/app.blood) has 12 local profiles, an enabled switch, a volume slider and Reset. [Tests](tests/preferences.hpp) exercise Studio by keyboard, mouse and simulated touch. Page keys, wheel steps and visible buttons move between two pages. Continuous scrolling and the Qt accessibility bridge remain in Phase 10.
 
 ## Phase 10 — a complete desktop workflow
 
 Use the same Preferences source and local profiles on every target. Keep proportional touch layouts as the default for existing apps.
 
 - [ ] **Layout and scrolling.** Opt into logical pixels. Switch between one pane at 480 × 640 and two at 1100 × 760. Check fractional scaling, legible text and touch targets. Clip painting and hit testing together, reveal keyboard focus and clamp offsets after filtering.
-- [ ] **Input.** Support wheel steps, precise trackpad movement, keyboard paging, scrollbar dragging and touch panning. Respect Qt scroll direction and drag thresholds. A pan never activates a row, a slider can capture its drag and a touch produces one action. Pass unhandled events through.
+- [ ] **Input.** Extend the discrete wheel and keyboard paging controls to support continuous scrolling, precise trackpad movement, scrollbar dragging and touch panning. Respect Qt scroll direction and drag thresholds. A pan never activates a row, a slider can capture its drag and a touch produces one action. Pass unhandled events through.
 - [ ] **Secondary actions.** Offer restore defaults by right-click, a keyboard command and a visible touch control. Escape dismisses the menu and restores focus.
 - [ ] **Search.** Add a single-line field with Qt input methods, selection, clipboard, undo, Find and clear. Filter only committed text. Test composition, accents, emoji, deletion and recovery from no results. Editing keys must never move a slider.
 - [ ] **Accessibility.** Expose each control through Qt with role, name, value, state, actions, focus and current screen bounds. Include editable text and selection. Update after scrolling, filtering or reflow. Route actions through the same Blood updates. Test the tree automatically, then verify VoiceOver and Voice Control separately.

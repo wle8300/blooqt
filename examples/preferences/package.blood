@@ -1,0 +1,5 @@
+Package {
+    name: "preferences",
+    deps: [Dep { name: "bqt" }],
+    caps: [],
+}

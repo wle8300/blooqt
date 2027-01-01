@@ -18,6 +18,7 @@ priv struct Snapshot<M: Copy> {
     cursor: Cursors
     first: u64
     hits: Vec<Hit<M>>
+    panes: Vec<Pane<M>>
     ops: Vec<Op>
     text_at: i32
     text: str
@@ -43,6 +44,10 @@ priv struct Retained<M: Copy> {
     copied: i32 = 0
     total: i32 = 0
     hint: u64 = 0
+    ids: Map<i32,bool>
+    duplicates: Vec<i32>
+    previous_ids: Vec<i32>
+    next_ids: Vec<i32>
     order: Vec<i32>
     next: Vec<i32>
     slots: Vec<Snapshot<M>>
@@ -50,7 +55,7 @@ priv struct Retained<M: Copy> {
 }
 
 priv fn retained<M: Copy>() -> Retained<M> {
-    Retained { order: [], next: [], slots: [], regions: [] }
+    Retained { ids: Map.new<i32,bool>(), duplicates: [], previous_ids: [], next_ids: [], order: [], next: [], slots: [], regions: [] }
 }
 
 pub fn incremental<M: Copy + std.Storable>(mut ui: Input<M>, enabled: bool) {
@@ -62,7 +67,8 @@ pub fn incremental<M: Copy + std.Storable>(mut ui: Input<M>, enabled: bool) {
 }
 
 /// Last frame's layout nodes evaluated, reused/rebuilt scopes, reused draw
-/// records and total scopes respectively. A replay performs no inner layout.
+/// records and total scopes respectively. Index 5 is reserved for the host.
+/// 6 reports live repeat capture, 7 reports the first conflicting ID or 0.
 pub fn work<M: Copy + std.Storable>(ui: Input<M>, index: i32) -> i32 {
     match index {
         0 => ui.scene.visited,
@@ -70,6 +76,11 @@ pub fn work<M: Copy + std.Storable>(ui: Input<M>, index: i32) -> i32 {
         2 => ui.scene.regions.len().to_i32() - ui.scene.reused,
         3 => ui.scene.copied,
         4 => ui.scene.regions.len().to_i32(),
+        6 => {
+            let i = locate(ui.controls,ui.cursors.pressed)
+            if i >= 0 && ui.controls[i.to_u64()].mode is .Repeat { 1 } else { 0 }
+        },
+        7 => if ui.scene.duplicates.is_empty() { 0 } else { ui.scene.duplicates[0] },
         _ => -1
     }
 }
@@ -105,6 +116,28 @@ priv fn collect_keys<M: Copy + std.Storable>(mut keys: Vec<i32>, node: Node<M>) 
     true
 }
 
+// Check explicit IDs before any hit can be painted or replayed. Visit only
+// branches marked by control(), also inside retained scopes. A change in
+// identity or enablement retires old hit tables even on an unchanged revision.
+priv fn collect_controls<M: Copy + std.Storable>(mut scene: Retained<M>, node: Node<M>) {
+    if !node.has_controls { return }
+    let id = node.info.id
+    if id > 0 {
+        if scene.ids.contains(id) { scene.duplicates.push(id) }
+        else { scene.ids.insert(id,true) }
+    }
+    // Record child slots as well as IDs. Positional controls have ID zero,
+    // so a pair exchanging enablement must not share a cache signature.
+    scene.next_ids.push(id)
+    scene.next_ids.push(if node.info.enabled { 1 } else { 0 })
+    for i in 0..node.children.len() {
+        if !node.children[i].has_controls { continue }
+        scene.next_ids.push(i.to_i32())
+        collect_controls(mut scene,node.children[i])
+    }
+    scene.next_ids.push(-1)
+}
+
 priv fn prepare_scene<M: Copy + std.Storable>(mut scene: Retained<M>, root: Node<M>) {
     // The previous last scope gives a capacity hint without another tree walk.
     scene.hint = if scene.regions.is_empty() { 0 } else { scene.regions[scene.regions.len()-1].end }
@@ -113,18 +146,31 @@ priv fn prepare_scene<M: Copy + std.Storable>(mut scene: Retained<M>, root: Node
     scene.reused = 0
     scene.copied = 0
     scene.next.clear()
+    scene.ids.clear()
+    scene.duplicates.clear()
+    scene.next_ids.clear()
+    collect_controls(mut scene,root)
+    if scene.previous_ids != scene.next_ids { scene.slots.clear() }
+    std.mem.swap(mut scene.previous_ids,mut scene.next_ids)
     scene.eligible = scene.enabled && collect_keys(mut scene.next, root)
     if !scene.eligible || scene.order != scene.next { scene.slots.clear() }
     std.mem.swap(mut scene.order, mut scene.next)
 }
 
-priv fn local_index(id: i32, first: u64, n: u64) -> i32 {
-    if id >= 0 && id.to_u64() >= first && id.to_u64() < first+n { id } else { -1 }
-}
-
-priv fn local_cursor(c: Cursors, first: u64, n: u64) -> Cursors {
-    Cursors {pressed: local_index(c.pressed,first,n), hover: local_index(c.hover,first,n),
-             focus: local_index(c.focus,first,n)}
+// Ignore off-scope state and invisible pointer focus in the paint cache.
+// A change of modality alone must invalidate a visible focus indicator.
+priv fn local_cursor<M: Copy>(c: Cursors, hits: Vec<Hit<M>>, first: u64) -> Cursors {
+    let local = Cursors {}
+    for i in first..hits.len() {
+        let target = hits[i].identity
+        if c.pressed == target { local.pressed = target }
+        if c.hover == target { local.hover = target }
+        if c.keyboard && c.focus == target {
+            local.focus = target
+            local.keyboard = true
+        }
+    }
+    local
 }
 
 priv fn replay<M: Copy + std.Storable>(mut g: Graphics, mut ui: Input<M>, i: u64, node: Node<M>, box: Rect, scale: f64) -> bool {
@@ -133,7 +179,7 @@ priv fn replay<M: Copy + std.Storable>(mut g: Graphics, mut ui: Input<M>, i: u64
     if old.key != node.cache_key || old.revision != node.revision || old.scale != scale ||
        old.box.x != box.x || old.box.y != box.y || old.box.w != box.w || old.box.h != box.h ||
        old.first != ui.controls.len() || old.motion != ui.timeline.enabled ||
-       old.cursor != local_cursor(ui.cursors,old.first,old.hits.len()) { return false }
+       old.cursor != local_cursor(ui.cursors,old.hits,0) { return false }
     for key in old.tracks {
         if ui.timeline.current.contains(key) || !ui.timeline.previous.contains(key) { return false }
     }
@@ -141,7 +187,8 @@ priv fn replay<M: Copy + std.Storable>(mut g: Graphics, mut ui: Input<M>, i: u64
     for key in old.tracks {
         if ui.timeline.previous.lookup(key) is .Some(track) { ui.timeline.current.insert(key,track) }
     }
-    ui.controls.append_copy(old.hits)
+    ui.controls.append_cloned(old.hits)
+    ui.panes.append_copy(old.panes)
     let delta = g.text.len().to_i32() - old.text_at
     g.text.push(old.text)
     let begin = g.ops.len()
@@ -168,6 +215,7 @@ priv fn draw_region<M: Copy + std.Storable>(mut g: Graphics, mut ui: Input<M>, n
     let reused = replay(mut g, mut ui, i, node, box, scale)
     if !reused {
         let first = ui.controls.len()
+        let pane = ui.panes.len()
         let text_at = g.text.len()
         let from = ui.timeline.current.len()
         let running = ui.timeline.active
@@ -180,7 +228,8 @@ priv fn draw_region<M: Copy + std.Storable>(mut g: Graphics, mut ui: Input<M>, n
             let stable = !ui.scene.entering && !ui.timeline.active && conflicts == ui.timeline.conflicts
             let saved = Snapshot {
                 key: if stable { key } else { 0 }, revision, box, scale, motion: ui.timeline.enabled,
-                cursor: local_cursor(ui.cursors,first,ui.controls.len()-first), first,
+                cursor: local_cursor(ui.cursors,ui.controls,first), first,
+                panes: if stable { ui.panes.slice(pane,ui.panes.len()) } else { [] },
                 hits: if stable { ui.controls.slice(first,ui.controls.len()) } else { [] },
                 ops: if stable { g.ops.slice(begin,g.ops.len()) } else { [] },
                 text_at: text_at.to_i32(),

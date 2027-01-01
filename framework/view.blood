@@ -42,6 +42,8 @@ pub struct Range {
 
 priv enum Widget<M: Copy> {
     Row, Column, Space,
+    Action { action: M },
+    Pages { earlier: M, later: M },
     Enter { motion: Entrance },
     Label { text: str, font: Font },
     Symbol { icon: Icon, color: u32, size: f64 },
@@ -59,6 +61,8 @@ priv enum Widget<M: Copy> {
 
 /// All controls carry the application's message type. Layout nodes compose recursively.
 pub struct Node<M: Copy> {
+    priv has_controls: bool = false
+    priv info: Control = Control {}
     priv cache_key: i32 = 0
     priv revision: i32 = 0
     priv body: Widget<M>
@@ -74,14 +78,23 @@ priv fn leaf<M: Copy>(move body: Widget<M>, style: Layout) -> Node<M> {
 /// The key is unique across all transitions and entrances in this window.
 pub fn enter<M: Copy>(move child: Node<M>, motion: Entrance) -> Node<M> {
     let style = Layout { basis: child.style.basis, weight: child.style.weight }
-    Node { body: .Enter { motion }, style, children: [move child] }
+    Node { has_controls: child.has_controls, body: .Enter { motion }, style, children: [move child] }
+}
+
+priv fn has_controls<M: Copy>(children: Vec<Node<M>>) -> bool {
+    for child in children {
+        if child.has_controls { return true }
+    }
+    false
 }
 
 pub fn row<M: Copy>(move children: Vec<Node<M>>, layout: Layout) -> Node<M> {
-    Node { body: .Row, children, style: layout }
+    let marked = has_controls(children)
+    Node { has_controls: marked, body: .Row, children, style: layout }
 }
 pub fn column<M: Copy>(move children: Vec<Node<M>>, layout: Layout) -> Node<M> {
-    Node { body: .Column, children, style: layout }
+    let marked = has_controls(children)
+    Node { has_controls: marked, body: .Column, children, style: layout }
 }
 pub fn space<M: Copy>(layout: Layout) -> Node<M> { leaf<M>(.Space, layout) }
 pub fn text<M: Copy>(move label: str, font: Font, layout: Layout) -> Node<M> {
