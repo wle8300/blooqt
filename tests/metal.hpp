@@ -34,6 +34,8 @@ public:
         driver.invalidate();
     }
 
+    QString deviceName() const { return QString::fromNSString(device.name); }
+
     void fit(QSize size) {
         resize(size);
         contentItem()->setSize(size);

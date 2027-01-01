@@ -21,16 +21,16 @@ static void require(bool condition, const char *description) {
 #include "layer_plan_checks.hpp"
 
 static QImage testFrame(QQuickWindow& win) {
-#ifdef BQT_METAL_TEST
-    return static_cast<MetalTestWindow&>(win).capture();
+#ifdef BQT_RENDER_CONTROL_TEST
+    return static_cast<RenderTestWindow&>(win).capture();
 #else
     return win.grabWindow();
 #endif
 }
 
 static void testResize(QQuickWindow& win, QSize size) {
-#ifdef BQT_METAL_TEST
-    static_cast<MetalTestWindow&>(win).fit(size);
+#ifdef BQT_RENDER_CONTROL_TEST
+    static_cast<RenderTestWindow&>(win).fit(size);
 #else
     win.resize(size);
 #endif
@@ -39,7 +39,7 @@ static void testResize(QQuickWindow& win, QSize size) {
 // Inspect the submitted frame, then compare incremental output against an explicit redraw.
 struct FrameProbe {
     static void checkRepaint(QQuickWindow& win, Canvas& c, const char* description) {
-        // Offscreen Metal submits pending scene updates on capture.
+        // The render control submits pending scene updates on capture.
         auto updated = [&](quint64 serial) {
             QTest::qWait(30);
             auto capture=testFrame(win);
@@ -181,6 +181,9 @@ struct FrameProbe {
     }
 
     static QStringList labels(const Canvas& c) {
+        return labels(static_cast<const Frame&>(c));
+    }
+    static QStringList labels(const Frame& c) {
         QStringList out;
         require(c.count > 0 && size_t(c.count) <= c.ops.size(), "display list size");
         for (int i = 0; i < c.count; ++i) {
@@ -399,6 +402,29 @@ static void exerciseGallery(QQuickWindow& win, Canvas& canvas, QSize size) {
     qInfo()<<"Gallery interactions passed"<<size;
 }
 
+// Exercise the generated C ABI directly before testing Qt event delivery.
+// An independently reopened handle must have a fresh model.
+static void testCounterLifecycle() {
+    auto value=[](uint64_t id) {
+        Frame f;
+        f.count=checked(ui_frame(id,480,320,f.ops.data(),f.ops.size(),f.text.data(),f.text.size()));
+        const auto labels=FrameProbe::labels(f);
+        require(labels.size()==4 && labels.last()=="Add one","Counter command stream");
+        return labels[1];
+    };
+    const auto id=checked(ui_open());
+    require(id && value(id)=="0","Counter opens at zero");
+    require(checked(ui_input(id,1,320,250))==1 && value(id)=="0","press does not increment");
+    require(checked(ui_input(id,3,320,250))==1 && value(id)=="1","release increments exactly once");
+    require(checked(ui_close(id)),"close Counter");
+    const auto reopened=checked(ui_open());
+    require(reopened && value(reopened)=="0","Counter reopens at zero");
+    require(checked(ui_close(reopened)),"close reopened Counter");
+    qInfo("Counter ABI passed: 0 -> 1 -> close -> reopen at 0");
+}
+
+#include "graphics.hpp"
+
 static int runTests(QQuickWindow& win, Canvas& canvas, const QStringList& args) {
     testTiles();
     testIndexed();
@@ -407,20 +433,13 @@ static int runTests(QQuickWindow& win, Canvas& canvas, const QStringList& args) 
     testSwitchMesh();
     testLayerPlan();
     require(args.size()==3, "app name, screenshot file");
-#ifndef BQT_METAL_TEST
+#ifndef BQT_RENDER_CONTROL_TEST
     require(QTest::qWaitForWindowExposed(&win), "offscreen software surface ready");
 #endif
     QTest::qWait(100);
-    const auto api=win.rendererInterface()->graphicsApi();
-    qInfo()<<"Scene graph backend"<<(api==QSGRendererInterface::Metal ? "Metal" :
-             api==QSGRendererInterface::Software ? "Software" : "Other");
-    if(qEnvironmentVariableIsSet("BQT_REQUIRE_METAL"))
-        require(api==QSGRendererInterface::Metal,"Metal scene graph required");
     const auto image = testFrame(win);
     require(!image.isNull() && image.save(args[2]), "Qt frame capture");
-    if(qEnvironmentVariableIsSet("BQT_REQUIRE_METAL"))
-        require(canvas.stats().native && canvas.stats().vertexBytes>0 &&
-                canvas.stats().labels>0 && !canvas.stats().bytes,"native scene graph, no raster tiles");
+    checkGraphics(win,canvas);
     checkControlTree(canvas,args[1]);
     if (args[1]=="cabin") {
         if(auto path=qEnvironmentVariable("BQT_PREVIEW_DIR"); !path.isEmpty()){
@@ -465,10 +484,12 @@ static int runTests(QQuickWindow& win, Canvas& canvas, const QStringList& args) 
         exerciseGallery(win,canvas,{756,462});
     } else if(args[1]=="preferences") {
         testClips(win);
-        testEditor(win);
+        // Clipboard operations belong exclusively to the isolated platform.
+        if(QGuiApplication::platformName()=="offscreen") testEditor(win);
         exercisePreferences(win,canvas);
         exerciseAccessibility(win,canvas);
     } else if(args[1]=="counter") {
+        testCounterLifecycle();
         for (int i=1;i<=3;++i) {
             QTest::mouseClick(&win,Qt::LeftButton,Qt::NoModifier,{320,250});
             require(FrameProbe::labels(canvas)[1]==QString::number(i), "increment");
@@ -477,7 +498,12 @@ static int runTests(QQuickWindow& win, Canvas& canvas, const QStringList& args) 
         require(FrameProbe::labels(canvas)[1]=="0", "reset");
         QTest::keyClick(&win,Qt::Key_Tab);
         QTest::keyClick(&win,Qt::Key_Return);
-        require(FrameProbe::labels(canvas)[1]=="1" && testFrame(win)!=image,"keyboard increment redraws");
+        const auto updated=testFrame(win);
+        const auto digits=QRectF(100,65,280,145);
+        const auto dpr=win.effectiveDevicePixelRatio();
+        const QRect region=(QTransform::fromScale(dpr,dpr).mapRect(digits)).toAlignedRect();
+        require(FrameProbe::labels(canvas)[1]=="1" && updated.size()==image.size() &&
+                updated.copy(region)!=image.copy(region),"keyboard increment redraws the digit");
         QTest::keyClick(&win,Qt::Key_Backtab);
         QTest::keyClick(&win,Qt::Key_Space);
         require(FrameProbe::labels(canvas)[1]=="0","keyboard reset");

@@ -13,6 +13,7 @@ using Op = bqt_Op;
 #include <QtGui/QWheelEvent>
 #include <QtQuick/QQuickItem>
 #include <QtQuick/QQuickWindow>
+#include <cstring>
 #include <vector>
 #include "runtime.hpp"
 #include "editor.hpp"
@@ -192,7 +193,7 @@ private:
         auto* w=window();
         if(!w) return;
         prefixStart=0;
-        if(!useTiles && layers.prefix>0 && w->rendererInterface()->graphicsApi()==QSGRendererInterface::Metal) {
+        if(!useTiles && layers.prefix>0 && layers.metalEnabled(w)) {
             const auto& op=ops.front();
             if(op.kind==1 && (op.ink>>24)==255 && op.a==0 && op.x==0 && op.y==0 &&
                op.w==width() && op.h==height() && size()==QSizeF(w->size())) prefixStart=1;
@@ -558,7 +559,27 @@ private:
 
 #ifdef BQT_METAL_TEST
 #include "metal.hpp"
+using RenderTestWindow = MetalTestWindow;
+#elif defined(BQT_GL_TEST)
+#include "opengl.hpp"
+using RenderTestWindow = OpenGLTestWindow;
 #endif
+#if defined(BQT_METAL_TEST) || defined(BQT_GL_TEST)
+#define BQT_RENDER_CONTROL_TEST
+#endif
+static const char* backendName(QSGRendererInterface::GraphicsApi api) {
+    switch(api) {
+    case QSGRendererInterface::Software: return "Software";
+    case QSGRendererInterface::Metal: return "Metal";
+    case QSGRendererInterface::OpenGL: return "OpenGL";
+    case QSGRendererInterface::Vulkan: return "Vulkan";
+    case QSGRendererInterface::Direct3D11: return "Direct3D11";
+    case QSGRendererInterface::Direct3D12: return "Direct3D12";
+    case QSGRendererInterface::Null: return "Null";
+    default: return "Unknown";
+    }
+}
+
 #ifdef BQT_TEST
 #include "checks.hpp"
 #endif
@@ -566,20 +587,44 @@ private:
 int main(int argc, char** argv)
 {
     QGuiApplication::setAttribute(Qt::AA_SynthesizeMouseForUnhandledTouchEvents);
+    bool isolate=false;
 #if defined(BQT_TEST) || defined(BQT_DEV_TEST)
     QCoreApplication::setAttribute(Qt::AA_PluginApplication);
-    qputenv("QT_QPA_PLATFORM","offscreen");
+#ifndef BQT_GL_TEST
+    isolate=true;
 #endif
+#elif defined(Q_OS_MACOS)
+    // Snapshots are unattended. Never create a Cocoa window, even when a
+    // caller forgot to select the headless platform in its environment.
+    for(int i=1;i<argc;++i) if(!std::strcmp(argv[i],"--snapshot")) {
+        isolate=true;
+        QCoreApplication::setAttribute(Qt::AA_PluginApplication);
+        qputenv("QT_QUICK_BACKEND","software");
+    }
+#endif
+    if(isolate) qputenv("QT_QPA_PLATFORM","offscreen");
     QGuiApplication app(argc, argv);
-#if defined(BQT_TEST) || defined(BQT_DEV_TEST)
-    if(app.platformName()!="offscreen") return 2;
-#endif
+    if(isolate && app.platformName()!="offscreen") return 2;
+#ifdef BQT_RENDER_CONTROL_TEST
 #ifdef BQT_METAL_TEST
     QQuickWindow::setGraphicsApi(QSGRendererInterface::Metal);
+#else
+    if(app.platformName()!="xcb" && app.platformName()!="wayland") {
+        qCritical("The OpenGL test needs an X11 or Wayland connection");
+        return 2;
+    }
+    QQuickWindow::setGraphicsApi(QSGRendererInterface::OpenGL);
+#endif
     QQuickRenderControl driver;
-    MetalTestWindow window(driver);
+    RenderTestWindow window(driver);
 #else
     QQuickWindow window;
+#endif
+#ifndef BQT_TEST
+    QObject::connect(&window,&QQuickWindow::sceneGraphInitialized,&window,[&window] {
+        qInfo("BQT_RENDER platform=%s backend=%s Qt=%s",qPrintable(QGuiApplication::platformName()),
+              backendName(window.rendererInterface()->graphicsApi()),qVersion());
+    },Qt::DirectConnection);
 #endif
     auto initial=std::make_unique<Instance>();
 #ifdef BQT_DEV
@@ -590,13 +635,13 @@ int main(int argc, char** argv)
 #endif
     window.setTitle(initial->title);
     window.setMinimumSize(initial->minimum);
-#ifdef BQT_METAL_TEST
+#ifdef BQT_RENDER_CONTROL_TEST
     window.fit(initial->initial.expandedTo(initial->minimum));
 #else
     window.resize(initial->initial.expandedTo(initial->minimum));
 #endif
     Canvas canvas(window,std::move(initial));
-#ifndef BQT_METAL_TEST
+#ifndef BQT_RENDER_CONTROL_TEST
     window.show();
 #endif
 #ifdef BQT_DEV

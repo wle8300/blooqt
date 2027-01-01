@@ -78,7 +78,8 @@ static void exercisePreferences(QQuickWindow& win, Canvas& canvas) {
     const auto before=testFrame(win);
     key(Qt::Key_Right);
     editor("Studio",51);
-    require(!before.isNull() && testFrame(win)!=before,"visible keyboard edit");
+    const auto after=testFrame(win);
+    require(!before.isNull() && after.size()==before.size() && after!=before,"visible keyboard edit");
     capture("studio");
     key(Qt::Key_F10,Qt::ShiftModifier);
     require(control(StudioVolume,true).focused,"keyboard opens volume context menu");

@@ -157,17 +157,19 @@ class Layers {
     qreal dpr=0;
     quint64 generation=0;
     const bool enabled=!qEnvironmentVariableIsSet("BQT_NO_LAYERS");
+    const bool optimizeMetal=!qEnvironmentVariableIsSet("BQT_DISABLE_METAL_OPTIMIZATIONS");
     LayerPlan layout;
 public:
     int prefix=0;
+    bool metalEnabled(QQuickWindow* w) const {
+        return optimizeMetal && w && w->rendererInterface()->graphicsApi()==QSGRendererInterface::Metal;
+    }
     void submit(QQuickItem& canvas,Instance& app,const Frame& frame,bool tiles,bool force) {
         auto* window=canvas.window();
         ++generation;
         prefix=frame.count;
         layout.reset(frame.count);
-        const bool use=window && enabled && !tiles &&
-                       window->rendererInterface()->graphicsApi()==QSGRendererInterface::Metal;
-        if(!use) { parts.clear(); return; }
+        if(!enabled || tiles || !metalEnabled(window)) { parts.clear(); return; }
         const auto scale=window->effectiveDevicePixelRatio();
         force=force || size!=canvas.size() || dpr!=scale;
         dpr=scale;

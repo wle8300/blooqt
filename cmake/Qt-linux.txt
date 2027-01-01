@@ -1,0 +1,13 @@
+The Ubuntu preview uses dynamically linked Qt 6.10.2 libraries and plugins
+from the Qt Project Linux x86-64 SDK. Copyright The Qt Company Ltd and
+other contributors. See LGPL-3.0-only.txt and GPL-3.0-only.txt.
+
+Qt sources and third-party notices for qtbase, qtdeclarative and qtwayland
+are available at https://download.qt.io/official_releases/qt/6.10/6.10.2/submodules/.
+The kit also supplies ICU 73.2. See ICU-73.2.txt and
+https://github.com/unicode-org/icu/tree/release-73-2/icu4c.
+
+The application resolves libraries and plugins relative to its installation
+directory. You can replace the shared libraries and plugins with compatible
+builds. To rebuild against another Qt installation, configure a fresh build
+directory with -DCMAKE_PREFIX_PATH pointing to its installation prefix.
