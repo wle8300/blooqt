@@ -1,14 +1,27 @@
-# blooqt
+<div align="center">
 
-[Langues](../languages.md) · [English](../../README.md) · [Feuille de route (en anglais)](../../ROADMAP.md)
+# ![blooqt](../blooqt.svg)
 
-Créez en [Blood](https://blood-lang.org/) des interfaces utilisables au toucher, au clavier et à la souris. Qt Quick assure le rendu. En Blood, vous définissez l’état, les vues, la disposition des éléments, les interactions et les transitions. Un programme hôte en C++17 relie les commandes de dessin au graphe de scène de Qt. Vous n’avez pas besoin de QML.
+**Créez des interfaces Qt Quick en Blood sans écrire de QML.**
+
+[Essayer la galerie](#showcase) · [Créer une application](#first-app) · [Vérifier en local](#checks) · [Licence](#licensing)
+
+[English](../../README.md) | [العربية](../ar/README.md) | [বাংলা](../bn/README.md) | [Deutsch](../de/README.md) | [Español](../es/README.md) | [**Français**](README.md) | [हिन्दी](../hi/README.md)<br>
+[Bahasa&nbsp;Indonesia](../id/README.md) | [日本語](../ja/README.md) | [한국어](../ko/README.md) | [Português&nbsp;do&nbsp;Brasil](../pt-BR/README.md) | [Русский](../ru/README.md) | [简体中文](../zh-Hans/README.md)
+
+</div>
+
+---
+
+Créez en [Blood](https://blood-lang.org/) des interfaces utilisables au toucher, au clavier et à la souris. Qt Quick assure le rendu. En Blood, vous définissez l’état, les vues, la disposition des éléments, les interactions et les transitions. Un programme hôte en C++17 relie les commandes de dessin au graphe de scène de Qt.
 
 **Aperçu de la phase 10 pour les développeurs** · Apple silicon · macOS 15+ · Blood 0.0.28 · Qt 6.10.2
 
-[Explorer les 20 applications](../../showcase/README.md) · [Voir la visite guidée](../../showcase/media/tour.mp4) · [Lire le guide du framework](../../GUIDE.md) · [Consulter les mesures de performance](../../bench/README.md)
+[Explorer les 20 applications](../../showcase/README.md) · [Voir la visite guidée](../../showcase/media/tour.mp4) · [Lire le guide du framework](../../GUIDE.md) · [Consulter les mesures de performance](../../bench/README.md) · [Feuille de route (en anglais)](../../ROADMAP.md) · [Langues](../languages.md)
 
 [![Vingt interfaces, dont des commandes de climatisation, un oscilloscope, un éditeur de pixels, un panneau de commande de l’éclairage et une borne de billetterie](../../showcase/media/showcase-overview.png)](../../showcase/README.md)
+
+<a name="showcase"></a>
 
 ## Essayer la galerie d’applications
 
@@ -25,6 +38,8 @@ Choisissez une application et touchez **Present**. Balayez l’écran vers le ba
 
 Les applications utilisent des données locales. Vous pouvez par exemple régler l’éclairage de la cuisine sur un plan, personnaliser une commande au café ou réserver des places de cinéma. La galerie simule le matériel et les transactions. À ce jour, les tests ont été réalisés sous macOS sur des Mac à puce Apple.
 
+<a name="first-app"></a>
+
 ## Créer une première application
 
 Placez-vous à la racine du dépôt. Le framework et la galerie disposent chacun de leur propre espace de travail Blood et de leur propre cache de compilation. L’espace de travail à la racine utilise désormais la version de la phase 10. Les mesures de performance de Cabin fournies comparent les phases 7 et 8. La galerie ajoute des illustrations vectorielles, la gestion des gestes tactiles et le stockage des données de session.
@@ -40,6 +55,8 @@ Lancez l’exemple autonome [Preferences](../../examples/preferences/app.blood) 
 
 Les tests hors écran vérifient les noms, les valeurs et les actions des commandes via les interfaces d’accessibilité de Qt. Les essais avec un lecteur d’écran intégré au système, comme VoiceOver, restent à faire.
 
+<a name="checks"></a>
+
 ## Effectuer les vérifications en local
 
 Depuis la racine du dépôt, exécutez les tests natifs de Blood et les vérifications de Qt avec rendu hors écran pour Cabin et Preferences. Recréez ensuite le rapport à partir des échantillons fournis.
@@ -52,8 +69,10 @@ Depuis la racine du dépôt, exécutez les tests natifs de Blood et les vérific
 
 La [comparaison des phases 7 et 8](../benchmark/pooled.md) porte sur 39 168 images d’animation par version compilée, réparties sur deux sessions avec une puce Apple M1. La section sur la [méthode et ses limites](../../bench/README.md) traite des latences les plus élevées du GPU, de la comparaison des pixels et des variations entre les exécutions. Pour tester tous les parcours de la galerie, exécutez `./tests/rehearse.sh` depuis `showcase/` après avoir initialisé la galerie. Ce test nécessite un accès à Metal.
 
+<a name="licensing"></a>
+
 ## Licence
 
 Le code et la documentation d’origine de blooqt sont disponibles sous [licence MIT](../../LICENSE). Blood, Qt et les autres composants tiers conservent leurs licences respectives. Consultez les [mentions légales des composants tiers](../../notices/).
 
-<!-- README.md sha256 16db7628950b53f64a4e54a52c950b05f189d768530baff4ecad082ec214e1c3 -->
+<!-- README.md sha256 b36c146fbee7062b168653ef1ebbcfc326de0ac90c68a93f0539f13a73879988 -->

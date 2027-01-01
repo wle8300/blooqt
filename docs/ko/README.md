@@ -1,14 +1,27 @@
-# blooqt
+<div align="center">
 
-[언어](../languages.md) · [English](../../README.md) · [로드맵(영문)](../../ROADMAP.md)
+# ![blooqt](../blooqt.svg)
 
-[Blood](https://blood-lang.org/)로 터치, 키보드, 마우스 입력을 지원하는 인터페이스를 만들고 Qt Quick으로 렌더링합니다. 상태, 뷰, 레이아웃, 입력, 전환 효과는 Blood로 정의합니다. C++17로 구현한 호스트가 그리기 명령을 Qt 장면 그래프에 전달합니다. QML은 필요하지 않습니다.
+**QML 없이 Blood로 Qt Quick 인터페이스를 만드세요.**
+
+[쇼케이스 체험](#showcase) · [앱 만들기](#first-app) · [로컬 검증](#checks) · [라이선스](#licensing)
+
+[English](../../README.md) | [العربية](../ar/README.md) | [বাংলা](../bn/README.md) | [Deutsch](../de/README.md) | [Español](../es/README.md) | [Français](../fr/README.md) | [हिन्दी](../hi/README.md)<br>
+[Bahasa&nbsp;Indonesia](../id/README.md) | [日本語](../ja/README.md) | [**한국어**](README.md) | [Português&nbsp;do&nbsp;Brasil](../pt-BR/README.md) | [Русский](../ru/README.md) | [简体中文](../zh-Hans/README.md)
+
+</div>
+
+---
+
+[Blood](https://blood-lang.org/)로 터치, 키보드, 마우스 입력을 지원하는 인터페이스를 만들고 Qt Quick으로 렌더링합니다. 상태, 뷰, 레이아웃, 입력, 전환 효과는 Blood로 정의합니다. C++17로 구현한 호스트가 그리기 명령을 Qt 장면 그래프에 전달합니다.
 
 **10단계 개발자 프리뷰** · Apple Silicon · macOS 15+ · Blood 0.0.28 · Qt 6.10.2
 
-[앱 20개 모두 보기](../../showcase/README.md) · [사용 방법 동영상 보기](../../showcase/media/tour.mp4) · [프레임워크 가이드 읽기](../../GUIDE.md) · [벤치마크 살펴보기](../../bench/README.md)
+[앱 20개 모두 보기](../../showcase/README.md) · [사용 방법 동영상 보기](../../showcase/media/tour.mp4) · [프레임워크 가이드 읽기](../../GUIDE.md) · [벤치마크 살펴보기](../../bench/README.md) · [로드맵(영문)](../../ROADMAP.md) · [언어](../languages.md)
 
 [![차량 공조 제어판, 오실로스코프, 픽셀 아트 편집기, 조명 제어판, 무인 발권기 등 앱 20개의 화면](../../showcase/media/showcase-overview.png)](../../showcase/README.md)
+
+<a name="showcase"></a>
 
 ## 쇼케이스 사용해 보기
 
@@ -25,6 +38,8 @@ cd blooqt/showcase
 
 앱은 로컬 데이터를 사용합니다. 예를 들어 평면도에서 주방 조명을 조절하거나, 카페에서 주문 옵션을 바꾸거나, 영화관 좌석을 예약할 수 있습니다. 쇼케이스는 하드웨어 동작과 거래를 시뮬레이션합니다. 지금까지는 Apple Silicon이 탑재된 Mac의 macOS 환경에서 테스트했습니다.
 
+<a name="first-app"></a>
+
 ## 첫 앱 빌드하기
 
 저장소 루트 디렉터리에서 시작하세요. 프레임워크와 쇼케이스는 서로 다른 Blood 워크스페이스에 있으며 각각 별도의 빌드 캐시를 사용합니다. 현재 루트 워크스페이스는 10단계 버전을 사용합니다. 저장소에 포함된 측정 데이터는 7단계와 8단계의 Cabin 성능을 비교한 결과입니다. 쇼케이스에는 벡터 그래픽, 제스처 처리, 세션 데이터 저장 기능이 추가되어 있습니다.
@@ -40,6 +55,8 @@ cd blooqt/showcase
 
 오프스크린 테스트에서는 Qt 접근성 인터페이스를 통해 각 컨트롤의 이름, 값, 동작을 확인합니다. VoiceOver와 같은 운영체제 내장 화면 읽기 프로그램을 사용한 검증은 아직 진행하지 않았습니다.
 
+<a name="checks"></a>
+
 ## 로컬에서 검증하기
 
 저장소 루트에서 Cabin과 Preferences의 Blood 네이티브 테스트와 Qt 오프스크린 검사를 실행한 다음, 저장소에 포함된 측정 데이터로 보고서를 다시 생성하세요.
@@ -52,8 +69,10 @@ cd blooqt/showcase
 
 [7단계와 8단계 비교 보고서](../benchmark/pooled.md)는 Apple M1에서 두 차례에 걸쳐 빌드별로 총 39,168개의 애니메이션 프레임을 측정한 결과를 담고 있습니다. [측정 방법과 한계](../../bench/README.md)에서는 GPU 지연 시간 분포의 상위 구간, 픽셀 단위 비교, 실행마다 나타나는 편차를 설명합니다. 쇼케이스 초기 설정을 마친 뒤 모든 작업 흐름을 테스트하는 스크립트 `./tests/rehearse.sh`를 `showcase/` 디렉터리에서 실행하세요. 이 테스트에는 Metal 접근 권한이 필요합니다.
 
+<a name="licensing"></a>
+
 ## 라이선스
 
 blooqt에서 자체 개발한 코드와 작성한 문서에는 [MIT 라이선스](../../LICENSE)가 적용됩니다. Blood, Qt 및 기타 서드 파티 구성 요소에는 각각의 기존 라이선스가 적용됩니다. [서드 파티 고지 사항](../../notices/)을 참고하세요.
 
-<!-- README.md sha256 16db7628950b53f64a4e54a52c950b05f189d768530baff4ecad082ec214e1c3 -->
+<!-- README.md sha256 b36c146fbee7062b168653ef1ebbcfc326de0ac90c68a93f0539f13a73879988 -->

@@ -1,14 +1,27 @@
-# blooqt
+<div align="center">
 
-[Languages](docs/languages.md) · [Roadmap](ROADMAP.md)
+# ![blooqt](docs/blooqt.svg)
 
-Build interfaces for touch, keyboard and mouse in [Blood](https://blood-lang.org/) and render them through Qt Quick. Blood defines state, views, layout, input and transitions. A C++17 host connects the drawing commands to the Qt scene graph. No QML is required.
+**Build Qt Quick apps in Blood without QML.**
+
+[Showcase](#showcase) · [Build an app](#first-app) · [Local checks](#checks) · [License](#licensing)
+
+[**English**](README.md) | [العربية](docs/ar/README.md) | [বাংলা](docs/bn/README.md) | [Deutsch](docs/de/README.md) | [Español](docs/es/README.md) | [Français](docs/fr/README.md) | [हिन्दी](docs/hi/README.md)<br>
+[Bahasa&nbsp;Indonesia](docs/id/README.md) | [日本語](docs/ja/README.md) | [한국어](docs/ko/README.md) | [Português&nbsp;do&nbsp;Brasil](docs/pt-BR/README.md) | [Русский](docs/ru/README.md) | [简体中文](docs/zh-Hans/README.md)
+
+</div>
+
+---
+
+[Blood](https://blood-lang.org/) defines state, views, layout, input and transitions for touch, keyboard and mouse interfaces. A C++17 host connects the drawing commands to the Qt scene graph.
 
 **Phase 10 developer preview** · Apple silicon · macOS 15+ · Blood 0.0.28 · Qt 6.10.2
 
-[Explore all 20 applications](showcase/README.md) · [Watch the walkthrough](showcase/media/tour.mp4) · [Read the framework guide](GUIDE.md) · [Inspect the benchmarks](bench/README.md)
+[20 applications](showcase/README.md) · [Walkthrough](showcase/media/tour.mp4) · [Framework guide](GUIDE.md) · [Benchmarks](bench/README.md) · [Roadmap](ROADMAP.md) · [Languages](docs/languages.md)
 
 [![Twenty interfaces including climate controls, an oscilloscope, a pixel editor, a lighting panel and a ticket kiosk](showcase/media/showcase-overview.png)](showcase/README.md)
+
+<a name="showcase"></a>
 
 ## Try the showcase
 
@@ -25,6 +38,8 @@ Choose an app and tap **Present**. Swipe down from the top edge to reveal the co
 
 The apps use local data. For example, you can adjust kitchen lighting on a floor plan, customize an order at the café, or reserve seats at the cinema. The showcase simulates hardware and transactions. Testing so far covers macOS on Apple silicon.
 
+<a name="first-app"></a>
+
 ## Build a first app
 
 Start in the repository root. The framework and showcase are separate Blood workspaces with independent build caches. The root workspace now uses Phase 10. The included Cabin measurements compare Phases 7 and 8. The showcase adds vector artwork, gesture handling and session storage.
@@ -40,6 +55,8 @@ Run the standalone [Preferences](examples/preferences/app.blood) example with `.
 
 Offscreen tests check control names, values and actions through Qt’s accessibility interfaces. Testing with a native screen reader such as VoiceOver is still pending.
 
+<a name="checks"></a>
+
 ## Verify locally
 
 From the repository root, run the native Blood tests and offscreen Qt checks for Cabin and Preferences, then reproduce the report from the included samples.
@@ -51,6 +68,8 @@ From the repository root, run the native Blood tests and offscreen Qt checks for
 ```
 
 The [Phase 7 and Phase 8 comparison](docs/benchmark/pooled.md) covers 39,168 animated frames per build over two sessions on an Apple M1. The [method and limitations](bench/README.md) cover GPU tail latency, pixel comparisons and run-to-run variation. To exercise every showcase workflow, run `./tests/rehearse.sh` from `showcase/` after its bootstrap. That rehearsal requires Metal access.
+
+<a name="licensing"></a>
 
 ## License
 

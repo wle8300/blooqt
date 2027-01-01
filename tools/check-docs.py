@@ -19,7 +19,7 @@ def links(page):
     """Compare inline link and image destinations, regardless of relative depth."""
     destinations = Counter()
     for url in re.findall(r"\]\(([^)]+)\)", read(page)):
-        if url.startswith(("https://", "http://")):
+        if url.startswith(("https://", "http://", "#")):
             destinations[url] += 1
             continue
         target = (page.parent / url.partition("#")[0]).resolve()
@@ -27,6 +27,22 @@ def links(page):
             errors.append(f"{page.relative_to(ROOT)} has a broken link to {url}")
         destinations[target] += 1
     return destinations
+
+
+def navigation(page, text, destinations, languages):
+    """Keep every language switch and contents link usable from this page."""
+    for target in languages:
+        if destinations[target] != 1:
+            errors.append(f"{page.relative_to(ROOT)} needs one direct link to {target.relative_to(ROOT)}")
+
+    jumps = re.findall(r"\]\(#([^)]+)\)", text)
+    anchors = re.findall(r'^<a name="([^"]+)"></a>$', text, re.M)
+    sections = re.findall(r'^<a name="([^"]+)"></a>\s*\n## ', text, re.M)
+    headings = re.findall(r"^## ", text, re.M)
+    if not jumps or jumps != anchors or len(set(anchors)) != len(anchors):
+        errors.append(f"{page.relative_to(ROOT)} contents must link to each unique anchor in order")
+    if anchors != sections or len(sections) != len(headings):
+        errors.append(f"{page.relative_to(ROOT)} needs one anchor immediately before each section heading")
 
 
 def samples(text):
@@ -40,17 +56,20 @@ source = read(HOME)
 digest = hashlib.sha256(source.encode("utf-8")).hexdigest()
 stamp = f"<!-- README.md sha256 {digest} -->"
 expected = links(HOME)
-expected[HOME] += 1  # All translations link back to the English source.
 index = links(INDEX)
 pages = sorted(DOCS.glob("*/README.md"))
+languages = [HOME, *pages]
+navigation(HOME, source, expected, languages)
 if not pages or not index[HOME]:
     errors.append("The language index needs English and at least one translation.")
 for page in pages:
     text = read(page)
+    destinations = links(page)
+    navigation(page, text, destinations, languages)
     issues = []
     if index[page] != 1:
         issues.append("expected one entry in docs/languages.md")
-    if links(page) != expected:
+    if destinations != expected:
         issues.append("link or image destinations differ from English")
     if samples(text) != samples(source):
         issues.append("code examples differ from English")
