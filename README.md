@@ -15,7 +15,9 @@
 
 [Blood](https://blood-lang.org/) defines state, views, layout, input and transitions for touch, keyboard and mouse interfaces. A C++17 host connects the drawing commands to the Qt scene graph.
 
-**Phase 10 developer preview** · Apple silicon · macOS 15+ · Blood 0.0.28 · Qt 6.10.2
+**Phase 11 developer preview** · Apple silicon · macOS 15+ · Ubuntu 24.04 x86-64 · Blood 0.0.28 · Qt 6.10.2
+
+For Ubuntu 24.04 x86-64 and macOS, use the [CMake build guide](docs/phase11.md). The launchers and showcase below are for macOS.
 
 [20 applications](showcase/README.md) · [Walkthrough](showcase/media/tour.mp4) · [Framework guide](GUIDE.md) · [Benchmarks](bench/README.md) · [Roadmap](ROADMAP.md) · [Languages](docs/languages.md)
 
@@ -42,7 +44,7 @@ The apps use local data. For example, you can adjust kitchen lighting on a floor
 
 ## Build a first app
 
-Start in the repository root. The framework and showcase are separate Blood workspaces with independent build caches. The root workspace now uses Phase 10. The included Cabin measurements compare Phases 7 and 8. The showcase adds vector artwork, gesture handling and session storage.
+Start in the repository root. The framework and showcase are separate Blood workspaces with independent build caches. The root workspace now uses Phase 11. The included Cabin measurements compare Phases 7 and 8. The showcase adds vector artwork, gesture handling and session storage.
 
 ```sh
 ./bootstrap.sh

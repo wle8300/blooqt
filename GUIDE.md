@@ -6,6 +6,10 @@ Build a Qt Quick app in Blood. The app owns its state, views, layout and input a
 
 ## Try it
 
+Use the [CMake guide](docs/phase11.md) for Ubuntu 24.04 x86-64 and Apple silicon macOS. It covers the SDK, Counter and Preferences, software and GPU checks, and installation. The CMake release host links the generated Blood library directly. Mac hot reload uses the existing development launcher.
+
+### Mac launchers
+
 Run `./bootstrap.sh` from the repository root on an Apple silicon Mac with macOS 15 or later and the Apple command line tools installed. Each launcher builds a locally signed app on first use and includes its Qt runtime.
 
 | Launcher | What to try | Source |
@@ -143,7 +147,7 @@ A direct drag, slider change, pending model update or running animation keeps sy
 - A single moving [dial](framework/dial_patch.blood) can update the sweep, the three pointer circles and the marks that changed color. Blood supplies at most 149 records. The host applies the records to its previous frame.
 - A single [toggle](framework/toggle_patch.blood) updates at most three records for its rail, knob and label. The text and hit targets stay in place. All three motion paths skip tree traversal and preserve the current track for interruption or reversal. A Sync action that moves a second control uses normal layout.
 - The [Qt host](host/main.cpp) validates the indices before updating the display list and the appropriate [layer](host/layers.hpp). A resize, input, mode change, competing animation, duplicate key, missing dial geometry or change in record count takes the normal rendering path. This includes linked temperature changes that move both dials. The renderer also checks that a moving pointer stays inside its cached layer.
-- Phase 10 uses development interface version 9. Restart the host when upgrading. Older modules lack the desktop and accessibility exports. Tracing, full redraw and full layout disable motion patches.
+- Phases 10 and 11 use development interface version 9. Restart the host when upgrading. Older modules lack the desktop and accessibility exports. Tracing, full redraw and full layout disable motion patches.
 
 ## Declare motion in Blood
 
@@ -215,7 +219,7 @@ The software check and the Metal benchmark each use a single offscreen Qt Quick 
 ./tests/hot.sh
 ```
 
-- Each build checks and lints Blood and runs the native tests. The Cabin model suite covers 438,480 transitions and boundary cases. Release builds create ad hoc signed macOS bundles in `build/`.
+- The Mac build script checks and lints Blood and runs the native tests. The Cabin model suite covers 438,480 transitions and boundary cases. Release builds create ad hoc signed macOS bundles in `build/`.
 - `--test` uses offscreen software rendering. `--gpu-test` runs the same interaction suite on an [offscreen Metal texture](tests/metal.hpp). It requires GPU access and rejects a visible window or platform handle. [Qt tests](tests/checks.hpp) cover touch, keyboard, held buttons, window sizes and exact comparisons of incremental and full renders on the same backend. [Parity tests](tests/retained.hpp) run 1,500 randomized frames through independent retained and full-layout Cabin instances. Motion patch tests check full-frame parity, simultaneous controls, reversal, zero-sweep transitions, toggle colors and undersized buffers. Cabin also exercises real-time animation, interruption, clock suspension and reduced motion. [Direct mesh tests](tests/direct_checks.hpp) and [packing tests](tests/mesh_checks.hpp) compare expanded triangle streams byte for byte and check buffer reuse. The switch tests expand both parts at 1×, 1.5×, 2× and 3×, checking that only triangles with coincident vertices disappear. [Raster tests](tests/tiles.hpp) compare against a fresh image at 1×, 1.5× and 2×.
 - The interactive launchers and `--dev` open desktop windows. Both test modes, `--check` and the benchmark audits use the offscreen Qt platform. Use `BQT_FOCUS_DIR=build/focus ./build.sh gallery --test` to capture the click and keyboard frames. The two `--verify-current` modes compare the current Cabin implementation to the archived Phase 8 build without replacing the timing reports.
 - [hot.sh](tests/hot.sh) edits disposable copies of all four apps. It checks recovery from syntax errors, incompatible state, a changed native record layout and an old module version. It also checks the duplicate ID warning.

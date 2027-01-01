@@ -15,7 +15,9 @@
 
 Créez en [Blood](https://blood-lang.org/) des interfaces utilisables au toucher, au clavier et à la souris. Qt Quick assure le rendu. En Blood, vous définissez l’état, les vues, la disposition des éléments, les interactions et les transitions. Un programme hôte en C++17 relie les commandes de dessin au graphe de scène de Qt.
 
-**Aperçu de la phase 10 pour les développeurs** · Apple silicon · macOS 15+ · Blood 0.0.28 · Qt 6.10.2
+**Aperçu de la phase 11 pour les développeurs** · Apple silicon · macOS 15+ · Ubuntu 24.04 x86-64 · Blood 0.0.28 · Qt 6.10.2
+
+Pour Ubuntu 24.04 x86-64 et macOS, consultez le [guide de compilation avec CMake](../phase11.md). Les lanceurs et la galerie ci-dessous sont destinés à macOS.
 
 [Explorer les 20 applications](../../showcase/README.md) · [Voir la visite guidée](../../showcase/media/tour.mp4) · [Lire le guide du framework](../../GUIDE.md) · [Consulter les mesures de performance](../../bench/README.md) · [Feuille de route (en anglais)](../../ROADMAP.md) · [Langues](../languages.md)
 
@@ -42,7 +44,7 @@ Les applications utilisent des données locales. Vous pouvez par exemple régler
 
 ## Créer une première application
 
-Placez-vous à la racine du dépôt. Le framework et la galerie disposent chacun de leur propre espace de travail Blood et de leur propre cache de compilation. L’espace de travail à la racine utilise désormais la version de la phase 10. Les mesures de performance de Cabin fournies comparent les phases 7 et 8. La galerie ajoute des illustrations vectorielles, la gestion des gestes tactiles et le stockage des données de session.
+Placez-vous à la racine du dépôt. Le framework et la galerie disposent chacun de leur propre espace de travail Blood et de leur propre cache de compilation. L’espace de travail à la racine utilise désormais la version de la phase 11. Les mesures de performance de Cabin fournies comparent les phases 7 et 8. La galerie ajoute des illustrations vectorielles, la gestion des gestes tactiles et le stockage des données de session.
 
 ```sh
 ./bootstrap.sh
@@ -75,4 +77,4 @@ La [comparaison des phases 7 et 8](../benchmark/pooled.md) porte sur 39 168 imag
 
 Le code et la documentation d’origine de blooqt sont disponibles sous [licence MIT](../../LICENSE). Blood, Qt et les autres composants tiers conservent leurs licences respectives. Consultez les [mentions légales des composants tiers](../../notices/).
 
-<!-- README.md sha256 b36c146fbee7062b168653ef1ebbcfc326de0ac90c68a93f0539f13a73879988 -->
+<!-- README.md sha256 6dd4996f633446c43d2123837cd7c2e342299214c49374b3a4f812fb52544819 -->

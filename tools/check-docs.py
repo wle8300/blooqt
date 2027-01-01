@@ -80,7 +80,7 @@ for page in pages:
         issues.append("review changes to the English source before updating the fingerprint")
     errors.extend(f"{page.relative_to(ROOT)} — {issue}" for issue in issues)
 
-for name in ("GUIDE.md", "ROADMAP.md", "docs/platforms.md", "showcase/BETA.md"):
+for name in ("GUIDE.md", "ROADMAP.md", "docs/platforms.md", "docs/phase11.md", "showcase/BETA.md"):
     links(ROOT / name)
 print(stamp)
 if errors:

@@ -15,7 +15,9 @@
 
 用 [Blood](https://blood-lang.org/) 构建支持触控、键盘和鼠标操作的界面，通过 Qt Quick 渲染。状态、视图、布局、输入和过渡效果都由 Blood 定义。C++17 宿主程序将绘制指令传递给 Qt 场景图。
 
-**第 10 阶段开发者预览版** · Apple 芯片 · macOS 15+ · Blood 0.0.28 · Qt 6.10.2
+**第 11 阶段开发者预览版** · Apple 芯片 · macOS 15+ · Ubuntu 24.04 x86-64 · Blood 0.0.28 · Qt 6.10.2
+
+在 Ubuntu 24.04 x86-64 和 macOS 上，请参阅 [CMake 构建指南](../phase11.md)。下文介绍的启动器和示例集适用于 macOS。
 
 [浏览全部 20 款应用](../../showcase/README.md) · [观看演示视频](../../showcase/media/tour.mp4) · [阅读框架指南](../../GUIDE.md) · [查看基准测试](../../bench/README.md) · [路线图（英文）](../../ROADMAP.md) · [语言](../languages.md)
 
@@ -42,7 +44,7 @@ cd blooqt/showcase
 
 ## 构建第一个应用
 
-请从仓库根目录开始。框架和示例应用集分别使用不同的 Blood 工作区和构建缓存。根目录下的工作区现已使用第 10 阶段的版本。仓库附带的测试数据对比了 Cabin 在第 7 和第 8 阶段的性能。示例应用集还支持矢量图形、手势处理和会话存储。
+请从仓库根目录开始。框架和示例应用集分别使用不同的 Blood 工作区和构建缓存。根目录下的工作区现已使用第 11 阶段的版本。仓库附带的测试数据对比了 Cabin 在第 7 和第 8 阶段的性能。示例应用集还支持矢量图形、手势处理和会话存储。
 
 ```sh
 ./bootstrap.sh
@@ -75,4 +77,4 @@ cd blooqt/showcase
 
 blooqt 的原创代码和文档采用 [MIT 许可证](../../LICENSE)。Blood、Qt 及其他第三方组件仍遵循各自的许可证。详见[第三方声明](../../notices/)。
 
-<!-- README.md sha256 b36c146fbee7062b168653ef1ebbcfc326de0ac90c68a93f0539f13a73879988 -->
+<!-- README.md sha256 6dd4996f633446c43d2123837cd7c2e342299214c49374b3a4f812fb52544819 -->

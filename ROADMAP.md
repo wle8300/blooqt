@@ -4,14 +4,15 @@
 
 **Goal** — Write one interface in Blood and use it with a keyboard, mouse, trackpad, touch or assistive technology. The shared Qt Quick host handles platform integration. App authors should need no QML, custom C++ or per-OS branches.
 
-The [Phase 10 preview](docs/phase10.md) runs on Apple silicon. The separate [20-app showcase](showcase/README.md) still uses Phase 7. Live Mac assistive technology checks are pending. Phase 11 starts with Linux.
+The [Phase 11 preview](docs/phase11.md) builds on Apple silicon macOS and Ubuntu 24.04 x86-64. The separate [20-app showcase](showcase/README.md) still uses Phase 7 on macOS. See [platform verification](docs/platforms.md) for the tested devices and outstanding checks.
 
 ## Immediate priority — documentation in more languages
 
 - [x] Add [12 quickstart translations](docs/languages.md) alongside English. Keep commands copyable and verify links, examples, pinned versions and source changes with [the documentation checker](tools/check-docs.py).
 - [ ] **Next** — Translate [the framework guide](GUIDE.md), starting with setup, writing a screen, keyboard controls, hot reload and troubleshooting. Add the Preferences walkthrough as its features land.
 - [ ] Follow with component and accessibility guidance, platform setup, the [20 workflows](showcase/README.md), [benchmark methodology](bench/README.md) and release guidance. Keep raw measurements, code and license originals shared.
-- [ ] Run the checker in CI on documentation changes. Use a shared glossary and track review per page. Have fluent contributors test the instructions, including right-to-left reading order and left-to-right commands. Show the English page when a translation is missing. Expand coverage using reader requests and reviewer availability.
+- [x] Run the checker in [CI](.github/workflows/portable.yml) on documentation changes.
+- [ ] Use a shared glossary and track review per page. Have fluent contributors test the instructions, including right-to-left reading order and left-to-right commands. Show the English page when a translation is missing. Expand coverage using reader requests and reviewer availability.
 
 ## Phase 9 — focus and control identity
 
@@ -33,16 +34,16 @@ The [Phase 10 preview](docs/phase10.md) runs on Apple silicon. The separate [20-
 - [x] **Qt accessibility.** The [bridge](host/accessibility.hpp) exposes control names, roles, states, values, text, selection, screen coordinates and actions. [Automated checks](tests/accessibility.hpp) follow Studio through edits, resets, filtering and reflow, including retired targets and change notifications.
 - [ ] **Native verification.** Run the [same workflow](docs/phase10.md#live-checks-still-needed) with macOS VoiceOver, Voice Control, physical trackpad, touch hardware and a live input method. Record what the user hears and whether focus returns to the expected control.
 
-## Parallel work — portable builds
-
-- [ ] Keep the existing Mac commands and start with Blood 0.0.28, Qt 6.10.2 and C++17. Add a CMake host with Qt imported targets and a repeatable Blood build. Generate the header and matching library together, track build inputs and isolate caches by target, toolchain and mode. Support Windows without Bash.
-- [ ] Separate SDK setup, checksums, compiler flags, reduced motion, module loading and packaging from the core. Let Qt choose the graphics backend and log the result. Test ordinary scene graph rendering with Metal optimizations disabled. Check software and native GPU paths separately.
-- [ ] Prove [Counter](examples/counter/app.blood) on macOS with both build paths. Then repeat the [Counter test and packaging checks](docs/platforms.md) on each target. Add working commands and CI jobs as each target passes. Development reload follows a working release package.
-
 ## Phase 11 — first portable preview
 
-- [ ] Ship the same Preferences example on a clean Ubuntu 24.04 x86-64 system. Repeat the desktop workflow and verify Wayland and X11 independently.
-- [ ] Then prioritize **Windows 11 x64 → Android arm64 → iOS arm64**. Track [each port](docs/platforms.md) independently. Evaluate WebAssembly with an interactive Counter and a measured go/no-go decision. Browser support remains exploratory.
+[Build guide](docs/phase11.md) · [Platform results](docs/platforms.md) · [Cross-platform CI](.github/workflows/portable.yml)
+
+- [x] Build the C++17 host with CMake and Qt 6.10.2 imported targets. Generate the Blood 0.0.28 header and static archive together. Track inputs and isolate generated files by target, compiler, app and mode.
+- [x] Preserve the Mac launchers. Compare Counter through both build paths and test software and offscreen Metal with platform optimizations enabled and disabled.
+- [x] Build and package Counter and Preferences for Ubuntu 24.04 x86-64. Test the desktop workflow on X11 and Wayland separately. Check the relocated release in a clean Ubuntu container.
+- [x] Run native Blood tests, Qt software tests and package checks on macOS and Ubuntu in CI. Report the active backend. Reject CPU rendering when a physical GPU is required.
+- [ ] Run the strict GPU checks on a physical Ubuntu desktop. Test the packaged apps with real input devices and assistive technology. Add Linux development reload with a shared library.
+- [ ] Prioritize **Windows 11 x64 → Android arm64 → iOS arm64**. Support a Windows build without Bash. Track [each port](docs/platforms.md) independently. Evaluate WebAssembly with an interactive Counter and a measured go/no-go decision. Browser support remains exploratory.
 - [ ] For embedded hardware, validate Cabin on a named target board with its actual GPU and physical controls before making device performance claims.
 
 ## Keep working throughout

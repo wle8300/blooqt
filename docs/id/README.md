@@ -15,7 +15,9 @@
 
 Gunakan [Blood](https://blood-lang.org/) untuk membuat antarmuka yang mendukung layar sentuh, papan ketik, dan tetikus. Qt Quick menangani proses rendering. Di Blood, Anda menentukan status, tampilan, tata letak, masukan, dan transisi. Program induk yang ditulis dalam C++17 meneruskan perintah penggambaran ke scene graph Qt.
 
-**Pratinjau pengembang Fase 10** · Apple silicon · macOS 15+ · Blood 0.0.28 · Qt 6.10.2
+**Pratinjau pengembang Fase 11** · Apple silicon · macOS 15+ · Ubuntu 24.04 x86-64 · Blood 0.0.28 · Qt 6.10.2
+
+Untuk Ubuntu 24.04 x86-64 dan macOS, lihat [panduan kompilasi dengan CMake](../phase11.md). Peluncur dan galeri di bawah ini khusus untuk macOS.
 
 [Jelajahi 20 aplikasi](../../showcase/README.md) · [Tonton video panduan](../../showcase/media/tour.mp4) · [Baca panduan kerangka kerja](../../GUIDE.md) · [Lihat hasil uji kinerja](../../bench/README.md) · [Peta jalan (bahasa Inggris)](../../ROADMAP.md) · [Bahasa](../languages.md)
 
@@ -42,7 +44,7 @@ Semua aplikasi menggunakan data lokal. Misalnya, Anda bisa mengatur pencahayaan 
 
 ## Buat aplikasi pertama Anda
 
-Mulailah di direktori utama repositori. Kerangka kerja dan koleksi aplikasi menggunakan ruang kerja Blood yang terpisah, masing-masing dengan cache build sendiri. Ruang kerja di direktori utama kini menggunakan versi Fase 10. Data pengukuran Cabin yang disertakan membandingkan kinerja pada Fase 7 dan 8. Koleksi aplikasi juga mendukung grafis vektor, pemrosesan gestur, dan penyimpanan data sesi.
+Mulailah di direktori utama repositori. Kerangka kerja dan koleksi aplikasi menggunakan ruang kerja Blood yang terpisah, masing-masing dengan cache build sendiri. Ruang kerja di direktori utama kini menggunakan versi Fase 11. Data pengukuran Cabin yang disertakan membandingkan kinerja pada Fase 7 dan 8. Koleksi aplikasi juga mendukung grafis vektor, pemrosesan gestur, dan penyimpanan data sesi.
 
 ```sh
 ./bootstrap.sh
@@ -75,4 +77,4 @@ Dari direktori utama repositori, jalankan pengujian native Blood dan pemeriksaan
 
 Kode dan dokumentasi asli blooqt tersedia di bawah [Lisensi MIT](../../LICENSE). Blood, Qt, dan komponen pihak ketiga lainnya tetap menggunakan lisensi masing-masing. Lihat [pemberitahuan pihak ketiga](../../notices/).
 
-<!-- README.md sha256 b36c146fbee7062b168653ef1ebbcfc326de0ac90c68a93f0539f13a73879988 -->
+<!-- README.md sha256 6dd4996f633446c43d2123837cd7c2e342299214c49374b3a4f812fb52544819 -->

@@ -15,7 +15,9 @@
 
 Crie interfaces com suporte a toque, teclado e mouse em [Blood](https://blood-lang.org/) e renderize-as com o Qt Quick. Em Blood, você define o estado, as visualizações, o layout, o tratamento de entradas e as transições. Um programa hospedeiro em C++17 conecta os comandos de desenho ao grafo de cena do Qt.
 
-**Prévia da fase 10 para desenvolvedores** · Apple silicon · macOS 15+ · Blood 0.0.28 · Qt 6.10.2
+**Prévia da fase 11 para desenvolvedores** · Apple silicon · macOS 15+ · Ubuntu 24.04 x86-64 · Blood 0.0.28 · Qt 6.10.2
+
+Para Ubuntu 24.04 x86-64 e macOS, consulte o [guia de compilação com CMake](../phase11.md). Os inicializadores e a galeria a seguir são para macOS.
 
 [Explore os 20 aplicativos](../../showcase/README.md) · [Assista à apresentação em vídeo](../../showcase/media/tour.mp4) · [Leia o guia do framework](../../GUIDE.md) · [Confira os testes de desempenho](../../bench/README.md) · [Plano de desenvolvimento (em inglês)](../../ROADMAP.md) · [Idiomas](../languages.md)
 
@@ -42,7 +44,7 @@ Os aplicativos usam dados locais. Por exemplo, você pode ajustar a iluminação
 
 ## Crie seu primeiro aplicativo
 
-Comece na raiz do repositório. O framework e a galeria têm espaços de trabalho separados no Blood, cada um com seu próprio cache de compilação. O espaço de trabalho na raiz agora usa a versão da fase 10. Os dados de desempenho do Cabin incluídos no repositório comparam as fases 7 e 8. A galeria acrescenta ilustrações vetoriais, suporte a gestos e armazenamento de dados da sessão.
+Comece na raiz do repositório. O framework e a galeria têm espaços de trabalho separados no Blood, cada um com seu próprio cache de compilação. O espaço de trabalho na raiz agora usa a versão da fase 11. Os dados de desempenho do Cabin incluídos no repositório comparam as fases 7 e 8. A galeria acrescenta ilustrações vetoriais, suporte a gestos e armazenamento de dados da sessão.
 
 ```sh
 ./bootstrap.sh
@@ -75,4 +77,4 @@ A [comparação entre as fases 7 e 8](../benchmark/pooled.md) abrange 39.168 qua
 
 O código e a documentação originais do blooqt estão disponíveis sob a [licença MIT](../../LICENSE). O Blood, o Qt e os demais componentes de terceiros mantêm suas respectivas licenças. Consulte os [avisos de terceiros](../../notices/).
 
-<!-- README.md sha256 b36c146fbee7062b168653ef1ebbcfc326de0ac90c68a93f0539f13a73879988 -->
+<!-- README.md sha256 6dd4996f633446c43d2123837cd7c2e342299214c49374b3a4f812fb52544819 -->
