@@ -53,10 +53,8 @@ jobs:
           blood test --engine native
       - name: Build the release and test hosts
         run: |
-          rhi=OFF
-          if [[ "$RUNNER_OS" == Linux ]]; then rhi=ON; fi
           cmake -G Ninja -S . -B build -DCMAKE_BUILD_TYPE=Release \
-            -DBLOOQT_APP="$APP" -DBLOOQT_TEST_RHI="$rhi"
+            -DBLOOQT_APP="$APP" -DBLOOQT_TEST_RHI=ON
           cmake --build build --parallel 2
       - name: Test the offscreen software backend
         run: ctest --test-dir build -V -R '^software$' --no-tests=error

@@ -60,11 +60,15 @@ def main():
     out = args.output.resolve()
     workspace = out / "src"
     stage(workspace, args.app_dir)
-    env = dict(os.environ, BLOOD_DB=str(out / "db"), XDG_CACHE_HOME=str(out / "cache"),
-               BLOOD_OFFLINE="1", BLOOD_CPU="generic")
+    # Blood rejects a database inside a Git checkout. CMake's own outputs can
+    # still live in ./build. Each generation gets a private, disposable store.
     compiler = args.compiler.resolve()
-    subprocess.run([compiler, "check"], cwd=workspace, env=env, check=True)
-    with tempfile.TemporaryDirectory(dir=workspace) as tmp:
+    with tempfile.TemporaryDirectory(prefix="blooqt-blood-") as store, \
+            tempfile.TemporaryDirectory(dir=workspace) as tmp:
+        env = dict(os.environ, BLOOD_DB=str(Path(store) / "db"),
+                   XDG_CACHE_HOME=str(Path(store) / "cache"),
+                   BLOOD_OFFLINE="1", BLOOD_CPU="generic")
+        subprocess.run([compiler, "check"], cwd=workspace, env=env, check=True)
         header = Path(tmp) / "app.h"
         archive = Path(tmp) / "app.a"
         subprocess.run([compiler, "build", args.app_dir.name, "--" + args.mode,
