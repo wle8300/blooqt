@@ -24,6 +24,9 @@ class OpenGLTestWindow final : public QQuickWindow {
 public:
     explicit OpenGLTestWindow(QQuickRenderControl& control)
         : QQuickWindow(&control), driver(control) {
+        // Qt Quick creates its own fallback surface from requestedFormat().
+        // The imported EGL context must use the same config on Wayland.
+        context.setFormat(requestedFormat());
         if(!context.create()) qFatal("Cannot create the platform OpenGL context");
         surface.setFormat(context.format());
         surface.create();

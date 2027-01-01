@@ -18,6 +18,13 @@ export LIBGL_ALWAYS_SOFTWARE=1
 unset WAYLAND_DISPLAY DISPLAY
 export QT_QPA_PLATFORM=xcb
 xvfb-run -a ctest --test-dir "$build" -V -R '^rhi$' --no-tests=error
+# A successful GL readback from llvmpipe is not proof of GPU acceleration.
+if BQT_REQUIRE_HARDWARE=1 xvfb-run -a ctest --test-dir "$build" -V -R '^rhi$' \
+    --no-tests=error > "$build/software-rejection.log" 2>&1; then
+    echo "Software Mesa passed a physical GPU check" >&2
+    exit 1
+fi
+grep -F 'physical GPU required' "$build/software-rejection.log"
 xvfb-run -a tools/test-linux-package.sh "$prefix" "$app" xcb
 
 export QT_QPA_PLATFORM=wayland WAYLAND_DISPLAY=blooqt-test

@@ -438,8 +438,9 @@ static int runTests(QQuickWindow& win, Canvas& canvas, const QStringList& args) 
 #endif
     QTest::qWait(100);
     const auto image = testFrame(win);
-    require(!image.isNull() && image.save(args[2]), "Qt frame capture");
+    require(!image.isNull(), "Qt frame capture");
     checkGraphics(win,canvas);
+    require(image.save(args[2]), "save frame after verifying the renderer");
     checkControlTree(canvas,args[1]);
     if (args[1]=="cabin") {
         if(auto path=qEnvironmentVariable("BQT_PREVIEW_DIR"); !path.isEmpty()){
