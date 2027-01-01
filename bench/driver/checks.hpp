@@ -19,6 +19,9 @@ struct FrameProbe {
         return false;
 #endif
     }
+#if PHASE>=8
+    static int textures(const Canvas& c,gpu::Pass pass) { return c.layers.textureCount(pass); }
+#endif
     static void tick(Canvas& c){ c.redraw(); }
     static QByteArray digest(const Canvas& c) {
         QCryptographicHash h(QCryptographicHash::Sha256);

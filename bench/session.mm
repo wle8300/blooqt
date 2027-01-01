@@ -84,7 +84,7 @@ struct Target final : Surface {
         return pixels;
     }
     void verify(const QImage& img,int phase,int index) override {
-        if(phase==6) {
+        if(phase==7) {
             reference.push_back(img.copy());
             return;
         }
@@ -134,14 +134,15 @@ int main(int argc,char** argv) {
         QGuiApplication app(argc,argv);
         if(app.platformName()!="offscreen") reject("Offscreen platform required");
         QQuickWindow::setGraphicsApi(check ? QSGRendererInterface::Software : QSGRendererInterface::Metal);
-        std::array<QLibrary,8> modules;
-        decltype(&bqt_trial) trial[8]{};
-        for(int v:{6,7}) {
-            auto& module=modules[v];
+        std::array<QLibrary,2> modules;
+        decltype(&bqt_trial) trial[2]{};
+        for(int i=0;i<2;++i) {
+            const int v=7+i;
+            auto& module=modules[i];
             module.setFileName(root+QString("/v%1/cabin.dylib").arg(v));
             module.setLoadHints(QLibrary::PreventUnloadHint);
-            trial[v]=reinterpret_cast<decltype(&bqt_trial)>(module.resolve("bqt_trial"));
-            if(!trial[v]) reject("Phase %d unavailable: %s",v,qPrintable(module.errorString()));
+            trial[i]=reinterpret_cast<decltype(&bqt_trial)>(module.resolve("bqt_trial"));
+            if(!trial[i]) reject("Phase %d unavailable: %s",v,qPrintable(module.errorString()));
         }
         qputenv("BQT_AUDIT_PATH",dir.toUtf8());
         auto log=append(dir+"/system.txt"), rows=append(dir+"/raw.csv");
@@ -150,16 +151,16 @@ int main(int argc,char** argv) {
         // captures and pixel checks are entirely outside the measured trials.
         for(int run=0;run<=runs;++run) {
             const int n=run ? samples : 2;
-            const int frames=34*n+(run ? 0 : 12);
-            QByteArray digest[8];
+            const int frames=34*n+(run ? 0 : 12+int(std::size(auditSteps)));
+            QByteArray digest[2];
             for(int i=0;i<2;++i) {
-                const int v=(run==0 || run%2) ? 6+i : 7-i;
-                if(trial[v](target.win,target,run,n,run ? rows.get() : nullptr,log.get(),digest[v])!=0 ||
-                    digest[v].size()!=frames*64) reject("Phase %d trial failed",v);
+                const int slot=(run==0 || run%2) ? i : 1-i;
+                if(trial[slot](target.win,target,run,n,run ? rows.get() : nullptr,log.get(),digest[slot])!=0 ||
+                    digest[slot].size()!=frames*64) reject("Phase %d trial failed",7+slot);
                 QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);
                 target.frame();
             }
-            if(digest[6]!=digest[7]) reject("Phase 6 and 7 display lists diverged");
+            if(digest[0]!=digest[1]) reject("Phase 7 and 8 display lists diverged");
             if(run==0) {
                 if(target.verified!=frames || target.reference[0]==target.reference[5]) reject("Missing animation frames");
                 target.reference.clear();
@@ -173,7 +174,7 @@ int main(int argc,char** argv) {
         }
         if(!check && qEnvironmentVariableIsSet("BQT_CAPTURE_DIR")) {
             QByteArray unused;
-            if(trial[7](target.win,target,-1,0,nullptr,log.get(),unused)) return 2;
+            if(trial[1](target.win,target,-1,0,nullptr,log.get(),unused)) return 2;
         }
         if(std::fflush(rows.get()) || std::ferror(rows.get())) return 2;
         return 0;

@@ -2,6 +2,7 @@
 #include <QtQuick/QQuickItem>
 #include <QtCore/QVariant>
 #include <QtCore/QPointer>
+#include "layer_plan.hpp"
 
 // A retained display-list interval. A heavy subtree gets a Qt Quick GPU layer.
 // Intervening lightweight intervals render directly, preserving painter order.
@@ -13,7 +14,17 @@ class Part final : public QQuickItem {
     QPointer<QObject> layer;
     QRectF bounds;
     quint64 pending=0, painted=0;
-    bool force=false;
+    bool force=false, bypass=false;
+
+    // A moving sweep invalidates its own texture on every tick. Draw the
+    // retained nodes once, in the main pass, until a later view can reuse
+    // the interval. Keep the same local positions and text rendering mode.
+    void drawDirect(bool direct) {
+        if(layer && direct!=bypass) {
+            layer->setProperty("enabled",!direct);
+            bypass=direct;
+        }
+    }
 
     bool same(const Op* ops,int count,const std::vector<uint8_t>& text) const {
         if(size_t(count)!=picture.ops.size() || !count ||
@@ -49,10 +60,11 @@ class Part final : public QQuickItem {
         return scene;
     }
 public:
+    const Pass pass;
     const bool cached;
-    explicit Part(QQuickItem* parent,bool texture):QQuickItem(parent),cached(texture){
+    explicit Part(QQuickItem* parent,Pass mode):QQuickItem(parent),pass(mode),cached(mode!=Pass::Direct){
         setFlag(ItemHasContents);
-        if(texture) {
+        if(cached) {
             // Access the documented Qt Quick layer.enabled property without
             // a QML engine. Direct geometry remains valid if unavailable.
             layer=property("layer").value<QObject*>();
@@ -65,9 +77,11 @@ public:
         // against the last submitted picture, not the last input event.
         pending=generation;
         if(!rebuild && !bounds.isEmpty()) {
-            if(same(ops,n,frame.text)) return;
+            if(same(ops,n,frame.text)) { drawDirect(false); return; }
             if(repaint(ops,n,frame.text)) { update(); return; }
         }
+        // Reset the policy on topology, bounds or layout changes.
+        drawDirect(false);
         force=force || rebuild;
         // Direct geometry needs no layer bounds. Avoid computing a set of
         // command boxes here that the render thread would immediately repeat.
@@ -111,6 +125,7 @@ public:
         return bounds.contains(QRectF(op.x-2,op.y-2,op.w+4,op.h+4));
     }
     void patch(int index,const Op& op,quint64 generation) {
+        if(pass==Pass::Dense && op.kind==4) drawDirect(true);
         picture.ops[index]=op;
         if(cached) {
             auto& v=local[index];
@@ -120,6 +135,9 @@ public:
         }
         if(pending!=generation) { pending=generation; update(); }
     }
+#ifdef BQT_TEST
+    bool usingTexture() const { return layer && layer->property("enabled").toBool(); }
+#endif
     void accumulate(tiles::Stats& s,quint64 generation) const {
         s.total+=previous.total;
         s.commands+=previous.commands;
@@ -139,15 +157,14 @@ class Layers {
     qreal dpr=0;
     quint64 generation=0;
     const bool enabled=!qEnvironmentVariableIsSet("BQT_NO_LAYERS");
-    struct Interval { int start,end; bool cached; };
-    std::vector<Interval> plan;
+    LayerPlan layout;
 public:
     int prefix=0;
     void submit(QQuickItem& canvas,Instance& app,const Frame& frame,bool tiles,bool force) {
         auto* window=canvas.window();
         ++generation;
         prefix=frame.count;
-        plan.clear();
+        layout.reset(frame.count);
         const bool use=window && enabled && !tiles &&
                        window->rendererInterface()->graphicsApi()==QSGRendererInterface::Metal;
         if(!use) { parts.clear(); return; }
@@ -155,28 +172,21 @@ public:
         force=force || size!=canvas.size() || dpr!=scale;
         dpr=scale;
         size=canvas.size();
-        int32_t spans[8*2];
-        const int regions=app.api.ui_layers(app.id,64,spans,16);
-        if(!app.ok() || regions<0 || regions>8) { parts.clear(); return; }
-        int cursor=0;
-        for(int i=0;i<regions;++i) {
-            const int a=spans[2*i], b=spans[2*i+1];
-            if(a<cursor || b<=a || b>frame.count) {
-                parts.clear(); prefix=frame.count; return;
-            }
-            if(plan.empty()) prefix=a;
-            else if(a>cursor) plan.push_back({cursor,a,false});
-            plan.push_back({a,b,true});
-            cursor=b;
+        int32_t spans[LayerPlan::Limit*2];
+        const int regions=app.api.ui_layers(app.id,LayerPlan::DenseMinimum,spans,LayerPlan::Limit*2);
+        if(!app.ok() || !layout.build(frame.ops.data(),frame.count,spans,regions,scale,size)) {
+            parts.clear();
+            return;
         }
-        if(!plan.empty() && cursor<frame.count) plan.push_back({cursor,frame.count,false});
+        prefix=layout.prefix;
+        const auto& plan=layout.ranges;
         if(parts.size()!=plan.size()) parts.clear();
         for(size_t i=0;i<parts.size();++i) {
-            if(parts[i]->cached!=plan[i].cached) {parts.clear();break;}
+            if(parts[i]->pass!=plan[i].pass) {parts.clear();break;}
         }
         for(size_t i=0;i<plan.size();++i) {
             const auto& p=plan[i];
-            if(i>=parts.size()) parts.push_back(std::make_unique<Part>(&canvas,p.cached));
+            if(i>=parts.size()) parts.push_back(std::make_unique<Part>(&canvas,p.pass));
             parts[i]->submit(frame,frame.ops.data()+p.start,p.end-p.start,size,generation,force);
         }
     }
@@ -184,6 +194,7 @@ public:
     // render thread may still be waiting to consume earlier input events.
     void patch(const Frame& frame,const uint32_t* indices,int n,int stride) {
         ++generation;
+        const auto& plan=layout.ranges;
         for(int j=0;j<n;++j) {
             const int index=int(indices[stride*j]);
             if(index<prefix) continue;
@@ -199,6 +210,13 @@ public:
             }
         }
     }
+#ifdef BQT_TEST
+    int textureCount(Pass pass) const {
+        return std::count_if(parts.begin(),parts.end(),[&](const auto& p) {
+            return p->pass==pass && p->usingTexture();
+        });
+    }
+#endif
     tiles::Stats sum(tiles::Stats s) const {
         if(s.native) for(const auto& part:parts) part->accumulate(s,generation);
         return s;

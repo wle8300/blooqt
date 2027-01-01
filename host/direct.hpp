@@ -104,20 +104,23 @@ inline bool build(const Op& op,double dpr,mesh::Buffer& packed,std::vector<quint
     return true;
 }
 
-// A horizontal capsule followed by a contained disc can share one indexed
-// draw. Keep separate nodes for other shapes, subpixel sizes and huge meshes.
+// At least one physical pixel keeps the solid inner color independent of
+// coverage. Bound both the rail and any contained disc for 16-bit indices.
+inline bool capsule(const Op& rail,double dpr) {
+    return rail.kind==1 && dpr>0 && rail.w>rail.h && std::isfinite(rail.w) &&
+           rail.h*dpr>=1 && rail.h*dpr<=4096 && rail.a>=rail.h*.5;
+}
+
 inline bool switchPair(const Op& rail,const Op& dot,double dpr) {
-    return rail.kind==1 && dot.kind==2 && rail.w>rail.h && rail.h*dpr>=1 &&
-           rail.h*dpr<=4096 && rail.a>=rail.h*.5 && dot.w==dot.h && dot.w>0 &&
+    return dot.kind==2 && capsule(rail,dpr) && dot.w==dot.h && dot.w>0 &&
            dot.x>=rail.x && dot.y>=rail.y &&
            dot.x+dot.w<=rail.x+rail.w && dot.y+dot.h<=rail.y+rail.h;
 }
 
-inline void buildSwitch(const Op& rail,const Op& dot,double dpr,mesh::Buffer& v,
-                        std::vector<quint16>& indices) {
-    // Store disc vertices first but prepend rail *indices* to preserve
-    // painter order. Its two straight sides meet exact quarter circles.
-    if(!build(dot,dpr,v,indices)) qFatal("Invalid switch thumb");
+// Append vertices, prepend indices. An optional switch thumb already in
+// the buffers must paint after the rail, while a fan step stands alone.
+inline void prependCapsule(const Op& rail,double dpr,mesh::Buffer& v,
+                           std::vector<quint16>& indices) {
     const int count=int(indices.size()), center=int(v.size());
     const mesh::Point mid{rail.x+rail.w*.5,rail.y+rail.h*.5};
     const mesh::Color ink(rail.ink);
@@ -134,15 +137,30 @@ inline void buildSwitch(const Op& rail,const Op& dot,double dpr,mesh::Buffer& v,
         v.push_back(outer);
     });
     const int first=center+1;
-    if(same(v[first],v[v.size()-2]) && same(v[first+1],v.back())) v.resize(v.size()-2);
+    if(int(v.size())>first+2 && same(v[first],v[v.size()-2]) && same(v[first+1],v.back()))
+        v.resize(v.size()-2);
     const int railCount=9*((int(v.size())-first)/2);
     indices.resize(count+railCount);
-    std::memmove(indices.data()+railCount,indices.data(),count*sizeof(quint16));
+    if(count) std::memmove(indices.data()+railCount,indices.data(),count*sizeof(quint16));
     Stream ids{indices.data()};
     for(int i=first;i<int(v.size());i+=2) {
         const int next=i+2==int(v.size()) ? first : i+2;
         ids.tri(center,i,next);
         ids.band(i,next);
     }
+}
+
+inline bool buildCapsule(const Op& op,double dpr,mesh::Buffer& v,std::vector<quint16>& indices) {
+    if(!capsule(op,dpr)) return false;
+    v.clear();
+    indices.clear();
+    prependCapsule(op,dpr,v,indices);
+    return true;
+}
+
+inline void buildSwitch(const Op& rail,const Op& dot,double dpr,mesh::Buffer& v,
+                        std::vector<quint16>& indices) {
+    if(!build(dot,dpr,v,indices)) qFatal("Invalid switch thumb");
+    prependCapsule(rail,dpr,v,indices);
 }
 } // namespace direct

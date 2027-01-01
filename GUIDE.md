@@ -76,7 +76,7 @@ A direct drag, slider change, pending model update or running animation keeps sy
 - A single moving [dial](framework/dial_patch.blood) can update the sweep, the three pointer circles and the marks that changed color. Blood supplies at most 149 records. The host applies the records to its previous frame.
 - A single [toggle](framework/toggle_patch.blood) updates at most three records for its rail, knob and label. The text and hit targets stay in place. All three motion paths skip tree traversal and preserve the current track for interruption or reversal. A Sync action that moves a second control uses normal layout.
 - The [Qt host](host/main.cpp) validates the indices before updating the display list and the appropriate [layer](host/layers.hpp). A resize, input, mode change, competing animation, duplicate key, missing dial geometry or change in record count takes the normal rendering path. This includes linked temperature changes that move both dials. The renderer also checks that a moving pointer stays inside its cached layer.
-- The development interface is now version 7. Restart any Phase 6 development host once before editing. The app-facing Blood declarations are unchanged. Tracing, full redraw and full layout disable motion patches.
+- Phase 8 keeps version 7 of the development interface. Restart an older host to load the new renderer. The app-facing Blood declarations are unchanged. Tracing, full redraw and full layout disable motion patches.
 
 ## Declare motion in Blood
 
@@ -103,11 +103,12 @@ The [Blood timeline](framework/motion.blood) lives with the active input state. 
 
 [Blood layout](framework/layout.blood) runs on the CPU. [The scene graph](host/gpu.hpp) retains geometry and text nodes. The renderer keeps three slots for recent glyph runs per label. It omits a clip only when the positioned glyphs fit inside the box with a margin. When only the color changes on a label of up to 32 UTF-8 bytes, the renderer keeps up to 24 additional tinted text nodes for that label. Only the selected color is attached. A repeated color reuses its glyphs and clip. When the text or layout changes the extra variants are discarded. The cache belongs to the scene graph.
 
-- A [capsule and adjacent circular thumb](host/direct.hpp) can share one mesh. Blood keeps the two original records. The renderer draws the rail first, omits coincident endpoints and keeps the label separate. Other shapes retain their own nodes. A cached layer whose positions and text ranges stay fixed can reuse its bounds and local coordinates when only colors or label bytes change.
+- A [capsule and adjacent circular thumb](host/direct.hpp) can share one mesh. Blood keeps the two original records. The renderer draws the rail first, omits coincident endpoints and keeps the label separate. Standalone horizontal capsules such as fan steps use the same indexed outline. A cached layer whose positions and text ranges stay fixed can reuse its bounds and local coordinates when only colors or label bytes change.
 - An opaque rounded fill can change color in its existing vertex buffer. Its transparent antialiasing fringe and indices stay in place. The renderer also reuses identical index buffers when a pointer moves, omits zero-area triangles on fine line caps and reserves extra space when a sweep grows. Large, pixel-aligned opaque rectangles use a flat material. Thin separators can still batch with neighboring meshes.
 - [Dial marks](framework/ticks.blood) keep their stroke endpoints across frames. Crossing a tick changes its color. Each window retains at most four sets of marks. A new size, position, tick count or accent selects a matching set or constructs a fresh one.
 - [Direct mesh generation](host/direct.hpp) emits shared vertices and indices for arcs and ellipses in a single pass. [Other shapes](host/mesh.hpp) still use [vertex packing](host/indexed.hpp) when it saves space. The renderer keeps the original triangle ordering, antialiasing and round caps.
-- [The adapter](host/entry.blood) sends dense region offsets in a single query. On Metal, [the host](host/layers.hpp) budgets eight [Qt Quick layer](https://doc.qt.io/qt-6/qml-qtquick-item.html#layer.enabled-prop) textures per canvas for retained regions of at least 64 records. Each Cabin dial uses one texture. The renderer reuses the complete layer until something inside it changes. Set `BQT_NO_LAYERS=1` to disable this path.
+- On Metal, [the planner](host/layer_plan.hpp) reserves up to eight [Qt Quick layer](https://doc.qt.io/qt-6/qml-qtquick-item.html#layer.enabled-prop) textures. [Blood](host/entry.blood) identifies dense retained regions with at least 64 records. These have first priority. Small groups of cubic contours and round keys can use the remaining slots. Each small texture must fit within 256 × 256 physical pixels, including padding. Other commands draw directly in their original order.
+- [The host](host/layers.hpp) draws a dense layer directly when a moving arc would otherwise require a new texture every tick. It keeps the same local coordinates, glyph rendering and nodes. A later full submission that reuses the interval restores its texture. A layout change or forced rebuild resets this choice. This can change channel rounding slightly. Set `BQT_NO_LAYERS=1` to disable the layer planner.
 - The host uses the Metal render pass clear for a square-cornered, opaque background that fills the window. It skips the redundant full-screen rectangle in the scene graph while keeping the Blood display list intact. Translucent, inset or rounded backgrounds keep their normal geometry.
 - Unchanged command intervals skip scene reconciliation. The host computes drawing bounds for tile damage and cached layer placement. Native mesh comparisons use just the command spans and their text data.
 
@@ -117,7 +118,7 @@ Use simple filled contours for custom cubic artwork. Self-intersecting paths and
 
 ## Benchmark
 
-See the [Phase 6 and 7 results](docs/benchmark/results.md), [raw frames](docs/benchmark/raw.csv) and [method](bench/README.md). Animations are enabled for both builds. The default comparison runs 24 alternating pairs, with 13,056 timed frames per phase. The report separates tap CPU time from later ticks and lists GPU p99, maximum and the number of runs that improved for each control.
+See the [Phase 7 and 8 results](docs/benchmark/pooled.md), [24-pair session](docs/benchmark/results.md), [48-pair session](docs/benchmark-repeat/results.md) and [method](bench/README.md). Animations are enabled for both builds. The default comparison runs 24 alternating pairs, with 13,056 timed frames per phase. The report separates tap CPU time from later ticks and lists GPU p99, maximum and the number of runs that improved for each control.
 
 ```sh
 ./bench/run.sh --build
@@ -148,4 +149,4 @@ The software check and the Metal benchmark each use a single offscreen Qt Quick 
 
 ## 1.0-beta showcase requirement
 
-The announcement requires 20 interactive demonstrations, including Cabin climate and Signal Studio. The [showcase workspace](showcase/README.md) tracks the app list and [rehearsal steps](showcase/BETA.md). At 1.0-beta, rebuild it against the beta framework and host, run all 20 workflows and verify the deliverable on the target machine. The preview is based on Phase 7.
+The announcement requires 20 interactive demonstrations, including Cabin climate and Signal Studio. The [showcase workspace](showcase/README.md) tracks the app list and [rehearsal steps](showcase/BETA.md). At 1.0-beta, rebuild it against the beta framework and host, run all 20 workflows and verify the deliverable on the target machine. The separate showcase preview is based on Phase 7.

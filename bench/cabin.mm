@@ -30,7 +30,7 @@ int bqt_trial(QQuickWindow& win, Surface& surface, int run, int samples,
         QTest::qWait(80);
         const QImage& launch=surface.frame();
         const QSize size=launch.size();
-        if(run==0 && PHASE==7 && !launch.save(qEnvironmentVariable("BQT_AUDIT_PATH")+"/cabin.png"))
+        if(run==0 && PHASE==8 && !launch.save(qEnvironmentVariable("BQT_AUDIT_PATH")+"/cabin.png"))
             reject("Cannot save launch image");
         if(run==-1) {
             QDir folder(qEnvironmentVariable("BQT_CAPTURE_DIR"));
@@ -85,9 +85,7 @@ int bqt_trial(QQuickWindow& win, Surface& surface, int run, int samples,
         for(auto scenario:cases) {
             const int last=scenario.ticks;
             const bool isSync=std::strcmp(scenario.name,"sync")==0;
-#if PHASE>=7
             int hits=0, updates=0;
-#endif
             // Complete transitions, identical 60 Hz sample points in each
             // version, no dependence on the speed of the host running this loop.
             for(int g=-4;g<samples;++g) {
@@ -128,14 +126,12 @@ int bqt_trial(QQuickWindow& win, Surface& surface, int run, int samples,
                         // Include it in the pixel audit but keep both builds'
                         // measurements on identical single-control gestures.
                         const bool linkBoth=isSync && g==-4;
-                        const bool patch=i>0 && (!isSync || (PHASE==7 && !linkBoth));
+                        const bool patch=i>0 && !linkBoth;
                         if(reused+rebuilt!=4 || (patch ? visited!=0 || rebuilt!=0 : visited<=0))
                             reject("Unexpected layout work for %s tick %d, %d visits, %d rebuilt",scenario.name,i,visited,rebuilt);
                         const double gpu=surface.gpuUS;
                         if(g<0 && !(linkBoth && !rows)) continue;
-#if PHASE>=7
                         if(isSync && g>=0) { hits+=s.tintHits; updates+=s.labels; }
-#endif
                         // Hash the actual Blood display list after timing. Also
                         // check that a gesture shows an intermediate frame.
                         const auto hash=FrameProbe::digest(canvas);
@@ -152,13 +148,39 @@ int bqt_trial(QQuickWindow& win, Surface& surface, int run, int samples,
                     }
                 }
             }
-#if PHASE>=7
             if(isSync && !check) {
                 if(updates<=0 || hits<=0 || hits>updates) reject("Expected cached label colors");
-                std::fprintf(log,"Phase 7 Sync run %d, %d/%d changed labels reused a previous tint.\n",run,hits,updates);
+                std::fprintf(log,"Phase %d Sync run %d, %d/%d changed labels reused a previous tint.\n",PHASE,run,hits,updates);
             }
-#endif
             if(rows) std::fflush(rows);
+        }
+        if(!rows) {
+            // Reverse a moving dial, then interrupt the other dial with
+            // a fan tap. Re-submit each settled view at the same instant.
+            int step=0;
+            QByteArray settled;
+            for(const auto& action:auditSteps) {
+                now+=action.deltaMS;
+                FrameProbe::time(canvas,now,true);
+                if(action.x) tap(win,QPointF(action.x,action.y));
+                else FrameProbe::tick(canvas);
+                const auto& frame=surface.frame();
+                const auto hash=FrameProbe::digest(canvas);
+                if(!action.deltaMS && hash!=settled) reject("Unstable settled view");
+                settled=hash;
+                hashes.append(hash);
+                surface.verify(frame,PHASE,index++);
+#if PHASE>=8
+                if(!check) {
+                    const int dense=FrameProbe::textures(canvas,gpu::Pass::Dense);
+                    const int compact=FrameProbe::textures(canvas,gpu::Pass::Compact);
+                    if(compact!=4 || ((step==1 || step==7) && dense!=1) ||
+                       (!action.deltaMS && dense!=2))
+                        reject("Unexpected Metal layer count at step %d: %d dense, %d compact",step,dense,compact);
+                }
+#endif
+                ++step;
+            }
         }
         QObject::disconnect(start); QObject::disconnect(finish);
         return 0;

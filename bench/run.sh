@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 source tools/env.sh
-root="$scratch/compare7"
+root="$scratch/compare8"
 mkdir -p "$root"
 flags=(-DQT_GUI_LIB -DQT_CORE_LIB -std=c++17 -O2 -fobjc-arc -mmacosx-version-min=15.0
        -Ibench/driver -I"$QT_ROOT/include" -F"$QT_ROOT/lib" -Wl,-rpath,"$QT_ROOT/lib"
@@ -13,7 +13,7 @@ compile_version() {
     local version=$1 src=$2 dir="$root/v$1" extra=""
     extra=',"ui_time","ui_animating","ui_work","ui_incremental","ui_scope","ui_layers"'
     extra+=',"ui_step_patch","ui_dial_patch","ui_patch_kind"'
-    if [[ "$version" == 7 ]]; then extra+=',"ui_paint_only","ui_toggle_patch"'; fi
+    extra+=',"ui_paint_only","ui_toggle_patch"'
     local stage
     stage=$(mktemp -d "$root/source-$version.XXXXXXXX")
     mkdir -p "$dir" "$stage/app"
@@ -37,10 +37,11 @@ MANIFEST
 mode=animated
 case "${1:-all}" in
     --build|all)
-        base=$(mktemp -d "$root/phase6.XXXXXXXX")
-        tar -xzf bench/phase6-source.tar.gz -C "$base"
-        compile_version 6 "$base"
-        compile_version 7 "$project"
+        base=$(mktemp -d "$root/phase7.XXXXXXXX")
+        printf '%s  %s\n' a84b122abb4a1b27ea35f85012f34fe316591111f3d740f677d45b40f1c7fa5d bench/phase7-source.tar.gz | shasum -a 256 -c -
+        tar -xzf bench/phase7-source.tar.gz -C "$base"
+        compile_version 7 "$base"
+        compile_version 8 "$project"
         clang++ "${flags[@]}" bench/session.mm -o "$root/session"
         if [[ "${1:-}" == --build ]]; then exit 0; fi ;;
     --measure) ;;

@@ -2,7 +2,7 @@
 
 Build touch interfaces in [Blood](https://blood-lang.org/) and render them through Qt Quick. Blood defines state, views, layout, input and transitions. A C++17 host connects the drawing commands to the Qt scene graph. No QML is required.
 
-**Phase 7 developer preview** · Apple silicon · macOS 15+ · Blood 0.0.28 · Qt 6.10.2
+**Phase 8 developer preview** · Apple silicon · macOS 15+ · Blood 0.0.28 · Qt 6.10.2
 
 [Explore all 20 applications](showcase/README.md) · [Watch the walkthrough](showcase/media/tour.mp4) · [Read the framework guide](GUIDE.md) · [Inspect the benchmarks](bench/README.md)
 
@@ -40,10 +40,10 @@ From the repository root, run the native Blood tests and offscreen Qt checks for
 
 ```sh
 ./build.sh cabin --test
-./bench/report.sh docs/benchmark/raw.csv
+./bench/pooled.sh
 ```
 
-The [Phase 6 and Phase 7 comparison](docs/benchmark/results.md) covers 13,056 animated frames per build on an Apple M1. The [method and limitations](bench/README.md) explain the mixed GPU results. To exercise every showcase workflow, run `./tests/rehearse.sh` from `showcase/` after its bootstrap. That rehearsal requires Metal access.
+The [Phase 7 and Phase 8 comparison](docs/benchmark/pooled.md) covers 39,168 animated frames per build over two sessions on an Apple M1. The [method and limitations](bench/README.md) cover GPU tail latency, pixel comparisons and run-to-run variation. To exercise every showcase workflow, run `./tests/rehearse.sh` from `showcase/` after its bootstrap. That rehearsal requires Metal access.
 
 ## License
 

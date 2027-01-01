@@ -347,7 +347,8 @@ public:
             } else if(!before || dpr<1 || type(*before,dpr)!=Type::Mesh ||
                       prior.commands[i].end-prior.commands[i].begin!=1 ||
                       !static_cast<Shape*>(node)->recolor(*before,op,stats.vertexBytes)) {
-                bool compact=direct::build(op,dpr,packed,indices);
+                bool compact=direct::buildCapsule(op,dpr,packed,indices) ||
+                             direct::build(op,dpr,packed,indices);
                 if(!compact) {
                     vertices.clear();
                     mesh::build(vertices,ops+c.begin,c.end-c.begin,dpr);

@@ -4,6 +4,13 @@
 #include <cstdio>
 class QQuickWindow;
 
+// Two extra untimed sequences exercise texture invalidation and reactivation.
+struct AuditStep { int deltaMS, x, y; };
+inline constexpr AuditStep auditSteps[]={
+    {350,320,420},{60,0,0},{35,220,420},{60,0,0},{200,0,0},{0,0,0},
+    {350,780,420},{60,0,0},{30,681,564},{70,0,0},{200,0,0},{0,0,0}
+};
+
 // The session owns the only render target and reads it after GPU completion.
 // The returned pixels remain valid until the next render.
 struct Surface {

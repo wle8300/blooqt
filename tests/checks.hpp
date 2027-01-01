@@ -17,6 +17,7 @@ static void require(bool condition, const char *description) {
 #include "retained.hpp"
 #include "mesh_checks.hpp"
 #include "direct_checks.hpp"
+#include "layer_plan_checks.hpp"
 
 // Inspect the submitted frame, then compare incremental output against an explicit redraw.
 struct FrameProbe {
@@ -316,6 +317,7 @@ static int runTests(QQuickWindow& win, Canvas& canvas, const QStringList& args) 
     testMeshUpdates();
     testDirect();
     testSwitchMesh();
+    testLayerPlan();
     require(args.size()==3, "app name, screenshot file");
     require(QTest::qWaitForWindowExposed(&win), "Qt window exposed");
     QTest::qWait(100);

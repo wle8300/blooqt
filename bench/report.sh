@@ -6,8 +6,8 @@ export LC_ALL=C
 
 # Pair by logical frame instead of arrival order. Carry full precision through
 # the numeric sort, including values summed from independent timing columns.
-base=6
-current=7
+base=7
+current=8
 awk -F, -v base="$base" -v current="$current" '
 function gpuFrame(k,p,r,x) {
     printf "%.9f %s %d gpu %d\n",x,k,p,r
@@ -35,27 +35,26 @@ NR == 1 {
             if ($i !~ /^[0-9]+([.][0-9]+)?$/) fail("invalid time")
         } else if ($i !~ /^(0|[1-9][0-9]*)$/) fail("invalid count")
     }
+    if ($4+0>=1000) fail("unexpected gesture number")
+    if ($2+0>runs) runs=$2+0
+    if ($4+1>gestures) gestures=$4+1
     group=$2 "/" $3 "/" $4
     id=group "/" $5
     if (seen[$1,id]++) fail("duplicate frame " id)
     if ($5+0>=($3=="fan" ? 10 : 12)) fail("unexpected tick " id)
+    if ($6+0!=sprintf("%.3f",$5*1000/60)+0) fail("unexpected animation time for " id)
+    if ($15+0<=0) fail("missing GPU time for " id)
     if (id in pending) {
-        if (logical[id]!=$6+0) fail("different logical times for " id)
         ticks[group]++
-        if (gpu[id]>0 && $15+0>0) {
-            other=($1==base ? current : base)
-            gpuFrame($3,$1,$2,$15+0)
-            gpuFrame($3,other,$2,gpu[id])
-            gpuSum[group,other]+=gpu[id]
-            gpuSum[group,$1]+=$15
-            timed[group]++
-        }
+        other=($1==base ? current : base)
+        gpuFrame($3,$1,$2,$15+0)
+        gpuFrame($3,other,$2,gpu[id])
+        gpuSum[group,other]+=gpu[id]
+        gpuSum[group,$1]+=$15
         delete pending[id]
-        delete logical[id]
         delete gpu[id]
     } else {
         pending[id]=NR
-        logical[id]=$6+0
         gpu[id]=$15+0
     }
     print $7, $3, $1, "input", $2, $10, $11, $12, $13, $16, $17, $18
@@ -69,9 +68,13 @@ END {
     for (group in ticks) {
         split(group,part,"/")
         if (ticks[group]!=(part[2]=="fan" ? 10 : 12)) fail("incomplete gesture " group)
-        if (timed[group]!=ticks[group]) continue
+        groups++
         for (p=base;p<=current;p++) printf "%.9f %s %d gesture\n",gpuSum[group,p],part[2],p
     }
+    # Runs are one-based and gestures zero-based. With unique, complete
+    # groups, the full product also rules out gaps in either numbering.
+    if (!runs || runs%2 || gestures%2 || groups!=runs*3*gestures)
+        fail("expected complete, even counts of runs and gestures for all three controls")
     # Emit one peak per run so the numeric sort also orders the run maxima.
     for (key in peak) {
         split(key,part,SUBSEP)
@@ -120,6 +123,11 @@ function mean(k,c,    frames) {
     frames=n[k,base,"input"]
     return sprintf("%.2f → %.2f",work[k,base,c]/frames,work[k,current,c]/frames)
 }
+function countSpikes(k,p,r,x) {
+    if (x>1000) slow[k,p]++
+    if (x>2000) { spikes[k,p]++; runSpikes[k,p,r]++ }
+    if (x*60>1000000) overBudget[k,p]++
+}
 $1 == -1 { invalid=1; exit 1 }
 {
     record($2,$3,$4,$1+0)
@@ -141,7 +149,9 @@ $1 == -1 { invalid=1; exit 1 }
         record("all",$3,"gpu",$1+0)
         record($2,$3,"run"$5,$1+0)
         record("all",$3,"run"$5,$1+0)
-        if ($1+0>1000) { slow[$2,$3]++; slow["all",$3]++; over[$3,$5]++ }
+        countSpikes($2,$3,$5,$1+0)
+        countSpikes("all",$3,$5,$1+0)
+        if ($1+0>1000) over[$3,$5]++
     }
 }
 END {
@@ -187,7 +197,23 @@ END {
                change(k,"gpu",95),pair(k,"gpu",99),change(k,"gpu",99),pair(k,"gpu",100),
                slow[k,base],slow[k,current]
     }
-    print "\nGPU times span the Metal command buffer, ending before the CPU reads the shared texture. If either timestamp is unavailable the pair is omitted from GPU statistics. The maximum is the slowest observed frame.\n"
+    print "\nGPU times span the Metal command buffer, ending before the CPU reads the shared texture. Every frame pair requires two positive GPU times. The maximum is the slowest observed frame.\n"
+    print "## GPU spikes\n"
+    print "| Workload | Frames over 2 ms | Runs with fewer / equal / more frames over 2 ms | Frames over 1/60 s |"
+    print "| --- | ---: | ---: | ---: |"
+    for (j=1;j<=4;j++) {
+        k=cases[j]
+        fewer=more=0
+        for (r=1;r<=runs;r++) {
+            delta=runSpikes[k,current,r]-runSpikes[k,base,r]
+            if (delta<0) fewer++
+            if (delta>0) more++
+        }
+        printf "| %s | %d → %d | %d / %d / %d | %d → %d |\n",name[k],
+               spikes[k,base],spikes[k,current],fewer,runs-fewer-more,more,
+               overBudget[k,base],overBudget[k,current]
+    }
+    print "\nCounts compare Phase " current " with Phase " base " within each run. The 60 Hz budget is a reference for GPU time alone. This offscreen test does not measure dropped display frames.\n"
     print "## Complete gestures and frame capture\n"
     print "| Workload | Gesture pairs | GPU per gesture, median | Change | GPU per gesture, p95 | Wall per frame, median | Wall per frame, p95 |"
     print "| --- | ---: | ---: | ---: | ---: | ---: | ---: |"
