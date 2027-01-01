@@ -1,14 +1,13 @@
 namespace preferences
 
-// Local presets only. No system audio settings or device volume are changed.
-priv const ROWS: i32 = 6
+// Presets are local to this example. System audio settings are never changed.
 priv const TOTAL: i32 = 12
-priv const PAGES: i32 = (TOTAL+ROWS-1)/ROWS
 priv const GOLD: u32 = 0xffffc276
 priv const INK: u32 = 0xfff4f5f7
 priv const MUTED: u32 = 0xffa7b2c3
 priv const PANEL: u32 = 0xff19222e
 priv const LINE: u32 = 0xff334050
+priv const BACKGROUND: u32 = 0xff0d141d
 
 // Nine octave bands from 63 Hz to 16 kHz. Gains are in dB.
 priv struct Preset { name: str, volume: i32, bands: [i32; 9] }
@@ -41,19 +40,29 @@ priv fn defaults() -> Vec<Profile> {
 @derive(std.Json)
 priv struct State {
     profiles: Vec<Profile> = defaults()
-    page: i32 = 0
     selected: i32 = 0
+    query: str = ""
+    details: bool = false
 }
 
 @derive(Copy)
-priv enum Action { Select { id: i32 }, Enabled, Volume, Reset, Previous, Next }
+priv enum Action {
+    Select { id: i32 }, Restore { id: i32 },
+    Search, Clear, Back, Enabled, Volume, Reset
+}
 
 priv fn window() -> bqt.Window {
-    bqt.Window {title: "Sound preferences", width: 1080, height: 720, min_width: 810, min_height: 540}
+    bqt.Window {title: "Sound preferences", width: 1100, height: 760,
+                min_width: 480, min_height: 640, logical: true}
+}
+
+priv fn valid_query(text: str) -> bool {
+    text.len() <= 4096 && !text.contains("\n") && !text.contains("\r") &&
+        !text.contains(std.text.from_scalar(0))
 }
 
 priv fn valid(s: State) -> bool {
-    if s.page < 0 || s.page >= PAGES || s.selected < 0 || s.selected >= TOTAL ||
+    if !valid_query(s.query) || s.selected < 0 || s.selected >= TOTAL ||
        s.profiles.len() != TOTAL.to_u64() { return false }
     for p in s.profiles {
         if p.volume < 0 || p.volume > 100 { return false }
@@ -61,78 +70,142 @@ priv fn valid(s: State) -> bool {
     true
 }
 
+priv fn restore(mut s: State, id: i32) {
+    if id >= 0 && id < TOTAL { s.profiles[id.to_u64()] = Profile {volume: preset(id).volume} }
+}
+
 priv fn update(mut s: State, e: bqt.Event<Action>) {
     let index = s.selected.to_u64()
     match e.action {
-        .Previous => if s.page > 0 { s.page -= 1 }
-        .Next => if s.page + 1 < PAGES { s.page += 1 }
-        .Select {id} => if id >= 0 && id < TOTAL { s.selected = id }
+        .Select {id} => if id >= 0 && id < TOTAL {
+            s.selected = id
+            s.details = true
+        }
         .Enabled => s.profiles[index].enabled = e.value != 0
         .Volume => if s.profiles[index].enabled {
             s.profiles[index].volume = std.num.clamp(e.value, 0, 100)
         }
-        .Reset => s.profiles[index] = Profile {volume: preset(s.selected).volume}
+        .Reset => restore(mut s, index.to_i32())
+        .Restore {id} => restore(mut s, id)
+        .Back => s.details = false
+        .Clear => update_text(mut s, .Search, "")
+        .Search => {}
     }
 }
 
-priv fn heading(s: State) -> bqt.Node<Action> {
+// All preset names are ASCII. Keep original IDs and ordering through filtering.
+priv fn matches(query: str) -> Vec<i32> {
+    let needle = std.text.ascii_lower_str(query.trim())
+    let ids: Vec<i32> = []
+    for id in 0..TOTAL {
+        if needle.is_empty() || std.text.ascii_lower_str(preset(id).name).contains(needle) {
+            ids.push(id)
+        }
+    }
+    move ids
+}
+
+priv fn logo() -> bqt.Node<Action> {
     let bars: Vec<bqt.Node<Action>> = []
     for pad in [18.0f64, 10.0, 4.0, 14.0, 8.0, 17.0] {
         bars.push(bqt.column<Action>([bqt.space<Action>(background: GOLD, radius: 3.0)],
                                       basis: 5.0, inset_y: pad))
     }
-    let enabled: i32 = 0
-    for p in s.profiles { if p.enabled { enabled += 1 } }
-    bqt.row<Action>([
-        bqt.row<Action>(move bars, basis: 50.0, gap: 4.0),
-        bqt.text<Action>("Sound preferences", .{size: 32.0, weight: 600.0}, .{}),
-        bqt.text<Action>("${enabled} of ${TOTAL} profiles enabled",
-                         .{size: 18.0, ink: MUTED, align: .Right}, basis: 280.0),
-    ], basis: 50.0, gap: 18.0)
-}
-
-priv fn profile_row(id: i32, p: Profile, selected: bool) -> bqt.Node<Action> {
-    let name = preset(id).name
-    let number = if id < 9 { "0${id+1}" } else { "${id+1}" }
-    let ink = if selected { GOLD } else { MUTED }
-    let level = if p.enabled { "${p.volume}%" } else { "Off" }
-    let content = bqt.row<Action>([
-        bqt.text<Action>(move number, .{size: 15.0, ink, weight: 600.0}, basis: 36.0),
-        bqt.text<Action>(name.clone(), .{size: 21.0, ink: if selected { GOLD } else { INK },
-                                        weight: if selected { 650.0 } else { 500.0 }}, .{}),
-        bqt.text<Action>(move level, .{size: 18.0, ink, align: .Right}, basis: 64.0),
-    ], background: if selected { 0xff40352b } else { PANEL }, inset_x: 18.0, radius: 12.0)
-    bqt.control<Action>(bqt.action<Action>(move content, .Select {id}), 100+id, move name, true)
+    bqt.row<Action>(move bars, basis: 50.0, gap: 4.0)
 }
 
 priv fn command(move label: str, action: Action, id: i32, enabled: bool) -> bqt.Node<Action> {
-    let caption = bqt.text<Action>(label.clone(), .{size: 19.0, weight: 600.0, align: .Center,
+    let name = match action {
+        .Clear => "Clear search",
+        .Back => "Back to profiles",
+        _ => label.clone(),
+    }
+    let caption = bqt.text<Action>(move label, .{size: 17.0, weight: 600.0, align: .Center,
         ink: if action is .Reset { GOLD } else { INK }}, radius: 12.0, background: 0xff2d3949)
-    bqt.control<Action>(bqt.action<Action>(move caption, action), id, move label, enabled)
+    bqt.control<Action>(bqt.action<Action>(move caption, action), id, move name, enabled)
 }
 
-priv fn browser(s: State) -> bqt.Node<Action> {
-    let start = s.page*ROWS
-    let end = std.num.clamp(start+ROWS, start, TOTAL)
+priv fn heading(s: State, compact: bool) -> bqt.Node<Action> {
+    if compact && s.details {
+        return bqt.row<Action>([
+            bqt.column<Action>([command("‹  Profiles", .Back, 3, true)], basis: 122.0),
+            bqt.text<Action>("Sound preferences", .{size: 22.0, weight: 600.0, align: .Right}, .{}),
+        ], basis: 52.0, gap: 12.0)
+    }
+    let items: Vec<bqt.Node<Action>> = [
+        logo(),
+        bqt.text<Action>("Sound preferences", .{size: if compact { 26.0 } else { 32.0 }, weight: 600.0}, .{}),
+    ]
+    if !compact {
+        let enabled: i32 = 0
+        for p in s.profiles { if p.enabled { enabled += 1 } }
+        items.push(bqt.text<Action>("${enabled} of ${TOTAL} profiles enabled",
+                         .{size: 18.0, ink: MUTED, align: .Right}, basis: 280.0))
+    }
+    bqt.row<Action>(move items, basis: 50.0, gap: 18.0)
+}
+
+priv fn profile_row(id: i32, p: Profile, selected: bool) -> bqt.Node<Action> {
+    let spec = preset(id)
+    let number = if id < 9 { "0${id+1}" } else { "${id+1}" }
+    let ink = if selected { GOLD } else { MUTED }
+    let level = if p.enabled { "${p.volume}%" } else { "Off" }
+    let curve: Vec<f64> = []
+    for gain in spec.bands { curve.push(gain.to_f64()/6.0) }
+    let content = bqt.row<Action>([
+        bqt.text<Action>(move number, .{size: 15.0, ink, weight: 600.0}, basis: 35.0),
+        bqt.text<Action>(spec.name.clone(), .{size: 19.0, ink: if selected { GOLD } else { INK },
+                                        weight: if selected { 650.0 } else { 500.0 }}, .{}),
+        bqt.sparkline<Action>(move curve, false, if selected { GOLD } else { 0xff63758b },
+                             basis: 46.0, inset_y: 13.0),
+        bqt.text<Action>(move level, .{size: 17.0, ink, align: .Right}, basis: 64.0),
+    ], background: if selected { 0xff40352b } else { PANEL }, inset_x: 16.0, radius: 12.0)
+    let row = bqt.control<Action>(bqt.action<Action>(move content, .Select {id}),
+                                  100+id, spec.name.clone(), true)
+    bqt.context<Action>(bqt.selected<Action>(move row, selected), "Restore defaults", .Restore {id})
+}
+
+priv fn browser(s: State, compact: bool) -> bqt.Node<Action> {
+    let ids = matches(s.query)
+    let count = ids.len()
     let rows: Vec<bqt.Node<Action>> = []
-    rows.push(bqt.row<Action>([
-        bqt.text<Action>("Profiles", .{size: 22.0, weight: 600.0}, .{}),
-        bqt.text<Action>("${start+1}–${end} of ${TOTAL}",
-                         .{size: 16.0, ink: MUTED, align: .Right}, .{}),
-    ], basis: 40.0, inset_x: 18.0))
-    for id in start..end {
+    for id in ids {
         rows.push(profile_row(id, s.profiles[id.to_u64()], id == s.selected))
     }
-    rows.push(bqt.row<Action>([
-        command("Previous", .Previous, 1, s.page > 0),
-        command("Next", .Next, 2, end < TOTAL),
-    ], basis: 56.0, gap: 10.0))
-    bqt.pages<Action>(bqt.column<Action>(move rows, basis: 348.0, gap: 10.0, radius: 22.0,
-        background: PANEL, inset_x: 18.0, inset_y: 18.0), .Previous, .Next)
+    // Keep the scroll viewport mounted so a miss clamps its old offset too.
+    if count == 0 {
+        rows.push(bqt.column<Action>([
+            bqt.space<Action>(.{}),
+            bqt.text<Action>("No profiles found", .{size: 21.0, weight: 600.0, align: .Center}, basis: 34.0),
+            bqt.text<Action>("Try another name or clear the search.",
+                             .{size: 16.0, ink: MUTED, align: .Center}, basis: 30.0),
+            bqt.space<Action>(.{}),
+        ], .{}))
+    }
+    let list = bqt.scroll<Action>(move rows, 4, if count == 0 { 300.0 } else { 60.0 }, gap: 6.0)
+    let field = bqt.search<Action>(s.query.clone(), "Search profiles", .Search, .{})
+    bqt.column<Action>([
+        bqt.row<Action>([
+            bqt.text<Action>("Profiles", .{size: 22.0, weight: 600.0}, .{}),
+            bqt.text<Action>("${count} of ${TOTAL}", .{size: 16.0, ink: MUTED, align: .Right}, basis: 90.0),
+        ], basis: 36.0, inset_x: 10.0),
+        bqt.row<Action>([
+            bqt.control<Action>(move field, 1, "Search profiles", true),
+            bqt.column<Action>([command("Clear", .Clear, 2, !s.query.is_empty())], basis: 78.0),
+        ], basis: 54.0, gap: 8.0),
+        bqt.space<Action>(basis: 1.0, background: LINE),
+        move list,
+    ], basis: if compact { 0.0 } else { 366.0 }, gap: 12.0, radius: 22.0,
+       background: PANEL, inset_x: 18.0, inset_y: 18.0)
 }
 
 priv fn axis(move label: str, align: bqt.Align) -> bqt.Node<Action> {
     bqt.text<Action>(move label, .{size: 14.0, ink: MUTED, align}, .{})
+}
+
+// Match the curve's 9-point vertical inset even at the minimum height.
+priv fn db_label(move label: str) -> bqt.Node<Action> {
+    bqt.text<Action>(move label, .{size: 14.0, ink: MUTED, align: .Right}, basis: 18.0)
 }
 
 priv fn equalizer(bands: [i32; 9], accent: u32) -> bqt.Node<Action> {
@@ -150,8 +223,8 @@ priv fn equalizer(bands: [i32; 9], accent: u32) -> bqt.Node<Action> {
     bqt.column<Action>([
         bqt.row<Action>([
             bqt.column<Action>([
-                axis("+6 dB", .Right), bqt.space<Action>(weight: 3.0),
-                axis("0", .Right), bqt.space<Action>(weight: 3.0), axis("−6 dB", .Right),
+                db_label("+6 dB"), bqt.space<Action>(.{}),
+                db_label("0"), bqt.space<Action>(.{}), db_label("−6 dB"),
             ], basis: 48.0),
             bqt.sparkline<Action>(move curve, true, accent, inset_y: 9.0),
         ], gap: 14.0),
@@ -162,19 +235,20 @@ priv fn equalizer(bands: [i32; 9], accent: u32) -> bqt.Node<Action> {
     ], background: 0xff101822, inset_x: 20.0, inset_y: 16.0, gap: 4.0, radius: 14.0)
 }
 
-priv fn editor(s: State) -> bqt.Node<Action> {
+priv fn editor(s: State, compact: bool) -> bqt.Node<Action> {
     let p = s.profiles[s.selected.to_u64()]
     let spec = preset(s.selected)
     let accent = if p.enabled { GOLD } else { 0xff738298 }
-    // Bind each editor to its profile, so a switch cannot redirect a pending press.
+    // A profile change cannot redirect a pending press to its successor.
     let id = 200 + 3*s.selected
     let toggle = bqt.toggle<Action>(if p.enabled { "Enabled" } else { "Disabled" },
-        p.enabled, .Enabled, GOLD, basis: 204.0, transition: .{key: 1, duration_ms: 160})
+        p.enabled, .Enabled, GOLD, basis: 180.0, transition: .{key: 1, duration_ms: 160})
     let slider = bqt.slider<Action>(.{value: p.volume, high: 100}, .Volume, accent,
         basis: 56.0, transition: .{key: 2, duration_ms: 110})
+    let volume = bqt.control<Action>(move slider, id+1, "${spec.name} volume", p.enabled)
     bqt.column<Action>([
         bqt.row<Action>([
-            bqt.text<Action>(spec.name.clone(), .{size: 39.0, weight: 600.0}, .{}),
+            bqt.text<Action>(spec.name.clone(), .{size: if compact { 28.0 } else { 39.0 }, weight: 600.0}, .{}),
             bqt.control<Action>(move toggle, id, "Enable ${spec.name}", true),
         ], basis: 64.0),
         bqt.space<Action>(basis: 16.0),
@@ -183,22 +257,27 @@ priv fn editor(s: State) -> bqt.Node<Action> {
         bqt.row<Action>([
             bqt.text<Action>("Output volume", .{size: 22.0, weight: 600.0}, .{}),
             bqt.text<Action>("${p.volume}%", .{size: 46.0, weight: 600.0, ink: accent,
-                                              align: .Right}, basis: 172.0),
+                                              align: .Right}, basis: 150.0),
         ], basis: 70.0),
-        bqt.control<Action>(move slider, id+1, "${spec.name} volume", p.enabled),
+        bqt.context<Action>(move volume, "Restore defaults", .Reset),
         bqt.space<Action>(basis: 28.0),
         bqt.space<Action>(basis: 1.0, background: LINE),
         bqt.space<Action>(basis: 23.0),
         bqt.row<Action>([
             bqt.text<Action>("Default volume  ${spec.volume}%", .{size: 18.0, ink: MUTED}, .{}),
-            bqt.column<Action>([command("Reset", .Reset, id+2, true)], basis: 152.0),
+            bqt.column<Action>([command("Reset", .Reset, id+2, true)], basis: 130.0),
         ], basis: 56.0),
-    ], inset_x: 34.0, inset_y: 27.0, radius: 22.0, background: PANEL)
+    ], inset_x: if compact { 22.0 } else { 34.0 }, inset_y: 27.0, radius: 22.0, background: PANEL)
 }
 
 priv fn view(s: State) -> bqt.Node<Action> {
-    bqt.column<Action>([
-        heading(s),
-        bqt.row<Action>([browser(s), editor(s)], gap: 20.0),
-    ], inset_x: 32.0, inset_y: 24.0, gap: 22.0, background: 0xff0d141d)
+    let compact = bqt.column<Action>([
+        heading(s, true),
+        if s.details { editor(s, true) } else { browser(s, true) },
+    ], inset_x: 16.0, inset_y: 16.0, gap: 14.0, background: BACKGROUND)
+    let wide = bqt.column<Action>([
+        heading(s, false),
+        bqt.row<Action>([browser(s, false), editor(s, false)], gap: 20.0),
+    ], inset_x: 32.0, inset_y: 24.0, gap: 22.0, background: BACKGROUND)
+    bqt.adaptive<Action>(move compact, move wide, 940.0)
 }

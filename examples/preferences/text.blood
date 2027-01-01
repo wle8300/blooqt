@@ -1,0 +1,9 @@
+namespace preferences
+
+// The input method owns its preedit. Only committed strings reach the model.
+priv fn update_text(mut s: State, action: Action, text: str) {
+    if action is .Search && valid_query(text) {
+        s.query = text.clone()
+        s.details = false
+    }
+}

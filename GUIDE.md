@@ -28,20 +28,44 @@ Click or tap a control to focus it. A pointer press hides the keyboard indicator
 | Space, Return or keypad Enter | Activate a focused button, segment, checkbox or switch once. |
 | Left or Down, Right or Up | Step a dial or slider by one unit, or select a neighbor in a segment or step group. |
 | Home or End | Move to a range endpoint or select the first or last option in the focused group. |
-| Page Up or Page Down | Move through a paged pane. With multiple panes, focus one of its controls first. |
+| Page Up or Page Down | Move through a scrollable list or a paged pane. With multiple panes, focus a control inside one first. |
+| Wheel or trackpad over a list | Scroll continuously. Pixel deltas take precedence. Drag the thumb or pan from a row for direct movement. |
+| Find (⌘F on Mac) | Focus the visible search field and select its text. Escape cancels composition first, then clears the query. |
+| Right-click, Menu or Shift+F10 | Show a control’s secondary action. Choose it with Return, Space or a click. Escape dismisses it. |
 | Wheel over a paged pane | Page in the direction delivered by Qt. The host accumulates partial steps. |
 | Escape during a press | Cancel capture and stop repeating. Moving a button release outside its target also cancels the tap. |
 
 ### Try Preferences with the keyboard
 
-Run `./build.sh preferences --dev` from the repository root. Start from a fresh instance. The [example](examples/preferences/app.blood) uses six profiles per page. The graph shows the selected preset’s equalizer curve.
+Start with a fresh [Preferences](examples/preferences/app.blood) window at its default size. For an offscreen run, use `./build.sh preferences --test`. The interactive command `./build.sh preferences --dev` opens a window.
 
-1. Press Page Down, Tab and Return to open **Studio** on page two. Volume starts at 50%.
-2. Press Shift-Tab twice and Right. Volume becomes 51%.
-3. Press Shift-Tab and Space. The profile turns off, preserving 51%. Tab now skips its disabled slider.
-4. Press Tab and Return to reset Studio to enabled at 50%. Press Tab to return to the list.
+1. Press ⌘F and type **Studio**. Tab twice, past Clear, then press Return. Studio starts at 50%.
+2. Tab twice, past Enabled, then press Right. Volume becomes 51%. Shift+F10 opens **Restore defaults**. Press Escape to keep the change.
+3. Press Shift+Tab and Space to disable Studio. Volume stays at 51%. Tab now skips the disabled slider.
+4. Press Tab and Return to reset Studio to enabled at 50%. Tab returns to search. Tab again and press Space to clear the filter.
 
-![Preferences with Cinema selected](docs/focus/preferences.png)
+![Studio at 51% with the keyboard focus on Output volume](docs/desktop/studio.png)
+
+### Add a scrolling list, search and a secondary action
+
+Set `logical: true` in `bqt.Window` to keep sizes in logical pixels. [Preferences](examples/preferences/app.blood) uses `bqt.adaptive<Action>(move compact, move wide, 940.0)`. Only the selected branch contributes controls. The compact layout switches between the profile list and editor with a Back action.
+
+```blood
+let row = bqt.control<Action>(bqt.action<Action>(move content, .Select {id}),
+                              100+id, spec.name.clone(), true)
+rows.push(bqt.context<Action>(bqt.selected<Action>(move row, id == s.selected),
+                              "Restore defaults", .Restore {id}))
+let list = bqt.scroll<Action>(move rows, 4, 60.0, gap: 6.0)
+let field = bqt.search<Action>(s.query.clone(), "Search profiles", .Search, .{})
+```
+
+- The positive key `4` owns the viewport offset. Reserve it for the scrollbar and use separate stable IDs on the rows. The list uses a uniform row height. Offscreen rows stay available to Tab and assistive actions. Only intersecting rows contribute draw commands. Keep lists modest because the layout still visits every row.
+- Put a single search field above the list. Implement `update_text(mut s: State, action: Action, text: str)` in [text.blood](examples/preferences/text.blood) in your app directory. Store the committed string in the model and return it to `search` on each view update. The adapter accepts up to 4,096 UTF-8 bytes. Qt handles composition, selection and editing with UTF-16 offsets. The sample uses case-insensitive substring matching on its English preset names.
+- Bind the row ID into the secondary action so restoring an unselected row leaves the active profile intact. The preview supports one command per context menu. Keep a visible equivalent for touch.
+
+### Support screen readers
+
+Supply each control with a stable ID and a descriptive name. Use `bqt.selected` for the current row. For scaled integer values, set `Range.unit_step` to the physical value of one model tick. Cabin uses `0.5` for its half-degree temperature controls. The [Qt bridge](host/accessibility.hpp) exposes a window, a pane and its live controls. It reports clipped global bounds, disabled and checked states, focus, selection and numeric ranges. A menu temporarily owns navigation. An offscreen row can be focused to reveal it. Editing and accessibility actions use the same model updates as pointer and keyboard input. See the [verification report](docs/phase10.md) for the automated checks and the remaining native tests.
 
 ### Give a control an identity
 
@@ -55,8 +79,8 @@ bqt.control<Action>(move volume, 201 + 3*s.selected, "${spec.name} volume", p.en
 - Wrap a single interactive widget with [`control`](framework/identity.blood). Use a meaningful name, especially for sliders and icon-only actions. A dial or stepped selector takes one ID. The role and part distinguish the individual targets within it. Segment options use their option index. Give independently reorderable rows their own IDs.
 - Use `bqt.action<Action>(move content, .Select {id})` for a composite button made from static labels or artwork. Wrap the result with `control`. Use `bqt.pages<Action>(move pane, .Previous, .Next)` for discrete paging. Handle each action in the model and clamp at the ends. A page contains only the currently visible rows.
 - A press follows the ID across layout changes. Releasing over a replacement never activates it. Removal, disablement or an ID collision retires the old capture. All controls sharing a duplicate ID are disabled and the development host logs the conflict. Lost mouse grabs, focus loss and deactivation cancel repeats.
-- [`control_info(ui, index)`](framework/identity.blood) returns a copy of a target’s ID, role, part, name, enabled state, focus, ring visibility, capture and bounds in current Tab order, including disabled entries. The Qt accessibility tree and screen reader checks are planned for Phase 10.
-- [Input kinds](framework/input.blood) 1–11 and `Event<Action>` are unchanged. Kinds 12–13 page by keyboard, 14–15 page under the pointer, 16 probes a pane without changing state and 17–18 jump to range endpoints. Qt translates raw wheel input to discrete page requests. `ui_work` indices 6 and 7 report a held repeat and the first duplicate ID. No new C exports are required.
+- [`control_info(ui, index)`](framework/identity.blood) returns a copy of a target’s ID, role, part, name, enabled state, focus, ring visibility, capture and bounds in registration order, including disabled entries and the scrollbar. Tab skips those entries.
+- [Input kinds](framework/input.blood) 1–11 and `Event<Action>` are unchanged. Kinds 12–13 page by keyboard, 14–15 page under the pointer, 16 probes a pane without changing state and 17–18 jump to range endpoints. The [shared export list](host/exports.def) adds `ui_desktop` for wheel and context commands, `ui_text` for committed edits, `ui_describe` for a bounded control snapshot and `ui_action` for assistive input. `ui_work` indices 6 and 7 report a held repeat and the first duplicate ID.
 
 ## Edit a running app
 
@@ -119,7 +143,7 @@ A direct drag, slider change, pending model update or running animation keeps sy
 - A single moving [dial](framework/dial_patch.blood) can update the sweep, the three pointer circles and the marks that changed color. Blood supplies at most 149 records. The host applies the records to its previous frame.
 - A single [toggle](framework/toggle_patch.blood) updates at most three records for its rail, knob and label. The text and hit targets stay in place. All three motion paths skip tree traversal and preserve the current track for interruption or reversal. A Sync action that moves a second control uses normal layout.
 - The [Qt host](host/main.cpp) validates the indices before updating the display list and the appropriate [layer](host/layers.hpp). A resize, input, mode change, competing animation, duplicate key, missing dial geometry or change in record count takes the normal rendering path. This includes linked temperature changes that move both dials. The renderer also checks that a moving pointer stays inside its cached layer.
-- Phase 9 uses development interface version 8. Restart the host when upgrading. Older modules lack the new input and repeat queries. Tracing, full redraw and full layout disable motion patches.
+- Phase 10 uses development interface version 9. Restart the host when upgrading. Older modules lack the desktop and accessibility exports. Tracing, full redraw and full layout disable motion patches.
 
 ## Declare motion in Blood
 

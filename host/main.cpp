@@ -15,6 +15,9 @@ using Op = bqt_Op;
 #include <QtQuick/QQuickWindow>
 #include <vector>
 #include "runtime.hpp"
+#include "editor.hpp"
+#include "accessibility.hpp"
+#include <QtGui/QContextMenuEvent>
 #include "tiles.hpp"
 #include "gpu.hpp"
 #include "layers.hpp"
@@ -49,7 +52,14 @@ public:
         setFlag(ItemHasContents, true);
 
         // Qt synthesizes left mouse events for the first unhandled touch.
-        setAcceptedMouseButtons(Qt::LeftButton);
+        setAcceptedMouseButtons(Qt::LeftButton | Qt::RightButton);
+        editor.onEdit=[this](const QString& value) {
+            const auto utf8=value.toUtf8();
+            const int result=active->api.ui_text(active->id,field.id,
+                reinterpret_cast<const uint8_t*>(utf8.constData()),utf8.size());
+            if(!acceptResult(result)) syncDesktop();
+        };
+        editor.onSelection=[this]{access.selectionChanged();};
         setAcceptHoverEvents(true);
         setAntialiasing(true);
         forceActiveFocus();
@@ -75,6 +85,7 @@ public:
         fit();
     }
 
+    const QVector<DesktopControl>& controls() const { return snapshot.items; }
     uint64_t handle() const { return active->id; }
     tiles::Stats stats() const { return layers.sum(last); }
 
@@ -84,8 +95,9 @@ public:
     bool install(const QString& path) {
         auto next=std::make_unique<Instance>();
         Frame candidate;
+        SemanticSnapshot nextControls;
         if(!next->open(path) || !next->restoreFrom(*active) ||
-           !prepare(*next) || !next->render(candidate,size()) || !candidate.valid()) {
+           !prepare(*next) || !next->render(candidate,size()) || !candidate.valid() || !nextControls.read(*next)) {
             qWarning("Candidate could not restore state or produce a valid frame. Keeping current UI.");
             return false;
         }
@@ -95,6 +107,9 @@ public:
         patchKind=0;
         pendingPress=false;
         renderedMotion=motion;
+        editor.reset();
+        field={};
+        selecting=false;
         active.swap(next);
         static_cast<Frame&>(*this)=std::move(candidate);
         window()->setTitle(active->title);
@@ -118,6 +133,51 @@ public:
 
 private:
     std::unique_ptr<Instance> active;
+    SemanticSnapshot snapshot;
+    LineEditor editor{this};
+    DesktopKey field;
+    bool editing=false, selecting=false;
+    Accessibility access{this,&editor,[this](DesktopKey key,int kind,int value) {
+        if(down) cancel();
+        return acceptResult(active->api.ui_action(active->id,key.id,key.role,key.part,kind,value));
+    }};
+    bool acceptResult(int status) {
+        if(!active->ok() || status<0 || status>1) qFatal("Invalid desktop input status");
+        if(!status) return false;
+        patchKind=0;
+        redraw();
+        return true;
+    }
+    bool desktop(int kind,QPointF pos={},qreal delta=0) {
+        return acceptResult(active->api.ui_desktop(active->id,kind,pos.x(),pos.y(),delta));
+    }
+    void syncDesktop() {
+        if(!snapshot.read(*active)) qFatal("Invalid control snapshot");
+        const DesktopControl* search=nullptr;
+        for(const auto& item:controls())
+            if(item.key.role==10 && !item.offscreen && (!search || item.focused)) search=&item;
+        editing=search && search->enabled && search->focused;
+        setFlag(ItemAcceptsInputMethod,editing);
+        if(search) {
+            if(field!=search->key) editor.reset();
+            field=search->key;
+            editorPlaceholder=search->placeholder;
+            editor.sync(search->box,search->text,search->placeholder,editing);
+        } else if(field.id) {
+            // Keep the underlying query visible while the popup owns input.
+            if(!controls().isEmpty() && controls().first().key.role==11) {
+                const QRectF box(editor.position(),editor.size());
+                editor.sync(box,editor.text(),editorPlaceholder,false);
+                if(box.intersects(controls().first().box)) editor.setVisible(false);
+            } else {
+                field={};
+                editor.reset();
+            }
+        }
+        if(!editing) selecting=false;
+        access.sync(controls());
+    }
+    QString editorPlaceholder;
     tiles::Stats last;
     gpu::Layers layers;
 #ifdef BQT_DEV
@@ -154,6 +214,7 @@ private:
                         active->api.ui_work(active->id,5));
         layers.submit(*this,*active,*this,useTiles,forceFull);
         updateClear();
+        syncDesktop();
         update();
     }
     MotionClock clock{[this]{redraw();}};
@@ -310,7 +371,8 @@ private:
             repeat.start(440);
         // Only a visual change may wait for polish. Drags and sliders can
         // modify the model and hit regions on press, so render them now.
-        if(kind==Press && count>0 && renderedMotion==motion && !trace && !forceFull) {
+        if(kind==Press && count>0 && renderedMotion==motion && !trace && !forceFull &&
+           !field.id && (controls().isEmpty() || controls().first().key.role!=11)) {
             const bool paintOnly=active->api.ui_paint_only(active->id);
             if(!active->ok()) qFatal("Invalid press state");
             if(paintOnly) {
@@ -328,11 +390,35 @@ private:
         repeat.stop();
         wheelDelta=0;
         down = false;
+        selecting=false;
+        editor.cancelPreedit();
         send(Cancel, pointer);
     }
 
+    void inputMethodEvent(QInputMethodEvent* e) override {
+        if(editing) editor.ime(e);
+        else e->ignore();
+    }
+    QVariant inputMethodQuery(Qt::InputMethodQuery query) const override {
+        return editing ? editor.query(query) : QQuickItem::inputMethodQuery(query);
+    }
+    bool event(QEvent* event) override {
+        if(event->type()==QEvent::ContextMenu && !down) {
+            auto *e=static_cast<QContextMenuEvent*>(event);
+            if((!controls().isEmpty() && controls().first().key.role==11) ||
+               (e->reason()==QContextMenuEvent::Keyboard ? desktop(2) : desktop(1,e->pos()))) {
+                e->accept();
+                return true;
+            }
+        }
+        return QQuickItem::event(event);
+    }
     void mousePressEvent(QMouseEvent* e) override
     {
+        if(e->button()==Qt::RightButton && !down) {
+            e->setAccepted(desktop(1,e->position()));
+            return;
+        }
         if (e->button()!=Qt::LeftButton || down) { e->ignore(); return; }
         wheelDelta=0;
         down = true;
@@ -343,6 +429,10 @@ private:
             return;
         }
         forceActiveFocus(Qt::MouseFocusReason);
+        if(field.id && QRectF(editor.position(),editor.size()).contains(pointer)) {
+            selecting=editing;
+            if(selecting) editor.press(pointer,e->modifiers().testFlag(Qt::ShiftModifier));
+        }
         e->accept();
     }
 
@@ -350,7 +440,8 @@ private:
     {
         if (!down) { e->ignore(); return; }
         pointer = e->position();
-        send(Move, pointer);
+        if(selecting) editor.drag(pointer);
+        else send(Move, pointer);
         e->accept();
     }
 
@@ -359,6 +450,7 @@ private:
         if (!down || e->button()!=Qt::LeftButton) { e->ignore(); return; }
         down = false;
         repeat.stop();
+        selecting=false;
         send(Release, e->position());
         e->accept();
     }
@@ -383,8 +475,17 @@ private:
             wheelPixels!=pixels || (wheelDelta<0)!=(delta.y()<0))
             wheelDelta=0;
         if (down || e->modifiers()!=Qt::NoModifier ||
-            std::abs(qint64(delta.x()))>std::abs(qint64(delta.y())) ||
-            !send(WheelProbe,e->position())) {
+            std::abs(qint64(delta.x()))>std::abs(qint64(delta.y()))) {
+            wheelDelta=0;
+            return;
+        }
+        const qreal units=pixels ? 1. : QGuiApplication::styleHints()->wheelScrollLines()*20./120.;
+        if(delta.y() && desktop(5,e->position(),-qreal(delta.y())*units)) {
+            wheelDelta=0;
+            e->accept();
+            return;
+        }
+        if(!send(WheelProbe,e->position())) {
             wheelDelta=0;
             return;
         }
@@ -409,6 +510,18 @@ private:
     {
         e->ignore();
         const auto modifiers=e->modifiers() & ~Qt::KeypadModifier;
+        if(!down && e->matches(QKeySequence::Find) && desktop(4)) {
+            if(editing) editor.selectAll();
+            e->accept();
+            return;
+        }
+        if(!down && ((modifiers==Qt::ShiftModifier && e->key()==Qt::Key_F10) ||
+                    (modifiers==Qt::NoModifier && e->key()==Qt::Key_Menu))) {
+            e->setAccepted(desktop(2));
+            return;
+        }
+        if(editing && !down && editor.key(e)) { e->accept(); return; }
+        if(editing && down && e->key()!=Qt::Key_Escape) return;
         const bool reverse=modifiers==Qt::ShiftModifier &&
                            (e->key()==Qt::Key_Tab || e->key()==Qt::Key_Backtab);
         if(modifiers!=Qt::NoModifier && !reverse) return;
@@ -416,6 +529,8 @@ private:
         switch (e->key()) {
         case Qt::Key_Escape:
             if(down) { cancel(); e->accept(); }
+            else if(desktop(3) || (editing && (editor.cancelPreedit() ||
+                    (!editor.text().isEmpty() && editor.replace(0,editor.text().size(),{}))))) e->accept();
             return;
         case Qt::Key_Tab: input=reverse ? Previous : Next; break;
         case Qt::Key_Backtab: input=Previous; break;

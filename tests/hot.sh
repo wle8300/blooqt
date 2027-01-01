@@ -100,9 +100,9 @@ await_marker 'BQT_TEST labels COUNT C|1|Reset|Add one' 2
 
 # A stale module can have the same C header but different input semantics.
 cp host/state.blood "$fixture/state"
-sed 's/ui_abi() -> i32 { 8 }/ui_abi() -> i32 { 7 }/' "$fixture/state" > "$fixture/change"
+sed 's/ui_abi() -> i32 { 9 }/ui_abi() -> i32 { 8 }/' "$fixture/state" > "$fixture/change"
 mv "$fixture/change" host/state.blood
-await_marker 'Expected UI ABI 8, got 7' 1
+await_marker 'Expected UI ABI 9, got 8' 1
 await_marker 'BQT_RELOAD failed' 4
 mv "$fixture/state" host/state.blood
 await_marker 'BQT_RELOAD installed' 5
@@ -138,4 +138,4 @@ check_app() {
 }
 check_app cabin 681,564 cabin/app.blood "Fan speed" "Blower" 'Blower|4'
 check_app gallery 955,218 examples/gallery/app.blood "Signal preview" "Scope" 'Scope|Square'
-check_app preferences 863,533 examples/preferences/app.blood "Output volume" "Output level" 'Output level|75%'
+check_app preferences 883,573 examples/preferences/app.blood "Output volume" "Output level" 'Output level|75%'

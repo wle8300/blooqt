@@ -4,7 +4,7 @@
 
 Entwickle in [Blood](https://blood-lang.org/) Oberflächen für Touchscreen, Tastatur und Maus. Qt Quick übernimmt das Rendering. In Blood legst du Zustand, Ansichten, Layout, Eingabeverarbeitung und Übergänge fest. Eine Hostanwendung in C++17 verbindet die Zeichenbefehle mit dem Szenengraphen von Qt. Du brauchst dafür kein QML.
 
-**Entwicklervorschau für Phase 9** · Apple silicon · macOS 15+ · Blood 0.0.28 · Qt 6.10.2
+**Entwicklervorschau für Phase 10** · Apple silicon · macOS 15+ · Blood 0.0.28 · Qt 6.10.2
 
 [Alle 20 Anwendungen erkunden](../../showcase/README.md) · [Videorundgang ansehen](../../showcase/media/tour.mp4) · [Handbuch zum Framework lesen](../../GUIDE.md) · [Leistungsmessungen ansehen](../../bench/README.md)
 
@@ -27,7 +27,7 @@ Die Anwendungen nutzen lokale Daten. Du kannst zum Beispiel auf einem Grundriss 
 
 ## Deine erste Anwendung entwickeln
 
-Beginne im Stammverzeichnis des Repositorys. Das Framework und die Galerie nutzen getrennte Blood-Arbeitsbereiche mit jeweils eigenem Build-Cache. Der Arbeitsbereich im Stammverzeichnis ist jetzt auf dem Stand von Phase 9. Die beiliegenden Messdaten zu Cabin vergleichen Phase 7 und Phase 8. Die Galerie bietet zusätzlich Vektorgrafiken, Gestensteuerung und die Speicherung von Sitzungsdaten.
+Beginne im Stammverzeichnis des Repositorys. Das Framework und die Galerie nutzen getrennte Blood-Arbeitsbereiche mit jeweils eigenem Build-Cache. Der Arbeitsbereich im Stammverzeichnis ist jetzt auf dem Stand von Phase 10. Die beiliegenden Messdaten zu Cabin vergleichen Phase 7 und Phase 8. Die Galerie bietet zusätzlich Vektorgrafiken, Gestensteuerung und die Speicherung von Sitzungsdaten.
 
 ```sh
 ./bootstrap.sh
@@ -36,7 +36,9 @@ Beginne im Stammverzeichnis des Repositorys. Das Framework und die Galerie nutze
 
 Bearbeite [den Zähler](../../examples/counter/app.blood) und speichere die Datei, um Hot Reload auszuprobieren. [Cabin](../../cabin/app.blood) zeigt, wie du Drehregler koppelst, das Layout wiederverwendest und Übergänge gestaltest. In [Signal Studio](../../examples/gallery/app.blood) findest du interaktive Wellenformen.
 
-Starte das eigenständige Beispiel [Preferences](../../examples/preferences/app.blood) mit `./build.sh preferences --dev`. Wähle auf der zweiten Seite **Studio**, klicke auf den Lautstärkeregler und ändere die Lautstärke mit den Pfeiltasten. Mit Tab und Umschalt+Tab wechselst du zwischen den Bedienelementen.
+Starte das eigenständige Beispiel [Preferences](../../examples/preferences/app.blood) mit `./build.sh preferences --dev`. Scrolle durch die Profile oder suche nach **Studio**. Wähle das Profil aus, klicke auf den Lautstärkeregler und ändere die Lautstärke mit den Pfeiltasten. Klicke mit der rechten Maustaste auf den Regler und wähle **Restore defaults**. Mit Tab und Umschalt+Tab wechselst du zwischen den Bedienelementen.
+
+Die Offscreen-Tests prüfen Namen, Werte und Aktionen der Bedienelemente über die Qt-Schnittstellen für Barrierefreiheit. Der Test mit einem systemeigenen Screenreader wie VoiceOver steht noch aus.
 
 ## Lokal überprüfen
 
@@ -54,4 +56,4 @@ Der [Vergleich von Phase 7 und Phase 8](../benchmark/pooled.md) umfasst pro Buil
 
 Der ursprüngliche Quellcode und die ursprüngliche Dokumentation von blooqt stehen unter der [MIT-Lizenz](../../LICENSE). Für Blood, Qt und andere Komponenten von Drittanbietern gelten weiterhin die jeweiligen Lizenzen. Beachte die [Hinweise zu Drittanbietern](../../notices/).
 
-<!-- README.md sha256 aab96c2bed04fc6623bdfa351c41f4ceca7b9cc815a0a590557c8b8c7c5f9d00 -->
+<!-- README.md sha256 16db7628950b53f64a4e54a52c950b05f189d768530baff4ecad082ec214e1c3 -->

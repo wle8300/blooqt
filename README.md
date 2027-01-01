@@ -4,7 +4,7 @@
 
 Build interfaces for touch, keyboard and mouse in [Blood](https://blood-lang.org/) and render them through Qt Quick. Blood defines state, views, layout, input and transitions. A C++17 host connects the drawing commands to the Qt scene graph. No QML is required.
 
-**Phase 9 developer preview** · Apple silicon · macOS 15+ · Blood 0.0.28 · Qt 6.10.2
+**Phase 10 developer preview** · Apple silicon · macOS 15+ · Blood 0.0.28 · Qt 6.10.2
 
 [Explore all 20 applications](showcase/README.md) · [Watch the walkthrough](showcase/media/tour.mp4) · [Read the framework guide](GUIDE.md) · [Inspect the benchmarks](bench/README.md)
 
@@ -27,7 +27,7 @@ The apps use local data. For example, you can adjust kitchen lighting on a floor
 
 ## Build a first app
 
-Start in the repository root. The framework and showcase are separate Blood workspaces with independent build caches. The root workspace now uses Phase 9. The included Cabin measurements compare Phases 7 and 8. The showcase adds vector artwork, gesture handling and session storage.
+Start in the repository root. The framework and showcase are separate Blood workspaces with independent build caches. The root workspace now uses Phase 10. The included Cabin measurements compare Phases 7 and 8. The showcase adds vector artwork, gesture handling and session storage.
 
 ```sh
 ./bootstrap.sh
@@ -36,7 +36,9 @@ Start in the repository root. The framework and showcase are separate Blood work
 
 Edit [the counter](examples/counter/app.blood) and save to try hot reload. See [Cabin](cabin/app.blood) for linked dials, retained layout and transitions, or [Signal Studio](examples/gallery/app.blood) for interactive waveforms.
 
-Run the standalone [Preferences](examples/preferences/app.blood) example with `./build.sh preferences --dev`. On the second page, select **Studio**, click its volume slider and use the arrow keys to adjust it. Move between controls with Tab and Shift+Tab.
+Run the standalone [Preferences](examples/preferences/app.blood) example with `./build.sh preferences --dev`. Scroll through the profiles or search for **Studio**. Select it, click the volume slider and adjust it with the arrow keys. Right-click the slider and choose **Restore defaults**. Move between controls with Tab and Shift+Tab.
+
+Offscreen tests check control names, values and actions through Qt’s accessibility interfaces. Testing with a native screen reader such as VoiceOver is still pending.
 
 ## Verify locally
 

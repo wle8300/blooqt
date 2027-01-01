@@ -4,7 +4,7 @@
 
 Crea en [Blood](https://blood-lang.org/) interfaces que se puedan usar con pantalla táctil, teclado y ratón. Qt Quick se encarga de renderizarlas. En Blood defines el estado, las vistas, la disposición de los elementos, la entrada de datos y las transiciones. Un programa anfitrión en C++17 conecta los comandos de dibujo con el grafo de escena de Qt. No necesitas QML.
 
-**Versión preliminar de la fase 9 para desarrolladores** · Apple silicon · macOS 15+ · Blood 0.0.28 · Qt 6.10.2
+**Versión preliminar de la fase 10 para desarrolladores** · Apple silicon · macOS 15+ · Blood 0.0.28 · Qt 6.10.2
 
 [Explora las 20 aplicaciones](../../showcase/README.md) · [Mira el recorrido en vídeo](../../showcase/media/tour.mp4) · [Lee la guía del framework](../../GUIDE.md) · [Consulta las pruebas de rendimiento](../../bench/README.md)
 
@@ -27,7 +27,7 @@ Las aplicaciones usan datos locales. Por ejemplo, puedes ajustar la iluminación
 
 ## Crea tu primera aplicación
 
-Empieza en la raíz del repositorio. El framework y la galería tienen espacios de trabajo de Blood separados, cada uno con su propia caché de compilación. El espacio de trabajo de la raíz ya usa la versión de la fase 9. Los datos de rendimiento de Cabin incluidos comparan las fases 7 y 8. La galería añade gráficos vectoriales, gestión de gestos y almacenamiento de datos de sesión.
+Empieza en la raíz del repositorio. El framework y la galería tienen espacios de trabajo de Blood separados, cada uno con su propia caché de compilación. El espacio de trabajo de la raíz ya usa la versión de la fase 10. Los datos de rendimiento de Cabin incluidos comparan las fases 7 y 8. La galería añade gráficos vectoriales, gestión de gestos y almacenamiento de datos de sesión.
 
 ```sh
 ./bootstrap.sh
@@ -36,7 +36,9 @@ Empieza en la raíz del repositorio. El framework y la galería tienen espacios 
 
 Edita [el contador](../../examples/counter/app.blood) y guarda los cambios para probar la recarga en caliente. Consulta [Cabin](../../cabin/app.blood) para ver cómo vincular controles giratorios, conservar la disposición de los elementos y aplicar transiciones. En [Signal Studio](../../examples/gallery/app.blood) encontrarás formas de onda interactivas.
 
-Ejecuta el ejemplo independiente [Preferences](../../examples/preferences/app.blood) con `./build.sh preferences --dev`. En la segunda página, selecciona **Studio**, haz clic en el control deslizante de volumen y ajústalo con las flechas del teclado. Usa Tab y Mayús+Tab para pasar de un control a otro.
+Ejecuta el ejemplo independiente [Preferences](../../examples/preferences/app.blood) con `./build.sh preferences --dev`. Desplázate por la lista de perfiles o busca **Studio**. Selecciona el perfil, haz clic en el control deslizante de volumen y ajústalo con las flechas del teclado. Haz clic con el botón derecho en el control y elige **Restore defaults**. Usa Tab y Mayús+Tab para pasar de un control a otro.
+
+Las pruebas sin ventana visible comprueban los nombres, valores y acciones de los controles mediante las interfaces de accesibilidad de Qt. Queda pendiente la verificación con un lector de pantalla del sistema como VoiceOver.
 
 ## Verifica el funcionamiento en tu equipo
 
@@ -54,4 +56,4 @@ La [comparación entre las fases 7 y 8](../benchmark/pooled.md) abarca 39 168 fo
 
 El código y la documentación originales de blooqt están disponibles bajo la [licencia MIT](../../LICENSE). Blood, Qt y los demás componentes de terceros conservan sus respectivas licencias. Consulta los [avisos de terceros](../../notices/).
 
-<!-- README.md sha256 aab96c2bed04fc6623bdfa351c41f4ceca7b9cc815a0a590557c8b8c7c5f9d00 -->
+<!-- README.md sha256 16db7628950b53f64a4e54a52c950b05f189d768530baff4ecad082ec214e1c3 -->

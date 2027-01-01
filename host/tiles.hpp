@@ -8,7 +8,7 @@
 #include <cstring>
 #include <vector>
 
-// One command may consist of a whole path. Treat it as a unit when comparing,
+// One command may consist of a path or viewport. Treat it as a unit when comparing,
 // computing bounds and replaying. Offsets into the UTF-8 arena are not identity.
 namespace tiles {
 constexpr int Edge = 128; // physical pixels
@@ -25,19 +25,30 @@ struct Picture {
         commands.clear();
         size_t used=0;
         extents={};
+        auto keepText=[&](const Op& v) {
+            if(v.offset<0 || v.length<0 || size_t(v.offset)+v.length>text.size())
+                qFatal("Invalid UTF-8 span");
+            used=std::max(used,size_t(v.offset)+v.length);
+        };
+        // Descendants can include nested clips, paths and labels. Retain
+        // their text even when the native renderer requests no bounds.
+        auto clipEnd=[&](int start,int length) {
+            if(length<0 || length>n-start) qFatal("Invalid clip span");
+            const int end=start+length;
+            for(int j=start;j<end;++j)
+                if(ops[j].kind==5) keepText(ops[j]);
+            return end;
+        };
         if(!bounds) {
-            // Native nodes compare paint state and path boundaries only.
             // Bounding boxes belong to the layer planner and tile renderer.
             for(int i=0;i<n;) {
                 const int first=i;
                 const auto& v=ops[i++];
                 if(v.kind==5) {
-                    if(v.offset<0 || v.length<0 || size_t(v.offset)+v.length>text.size())
-                        qFatal("Invalid UTF-8 span");
-                    used=std::max(used,size_t(v.offset)+v.length);
+                    keepText(v);
                 } else if(v.kind==7) {
                     while(i<n && ops[i++].kind!=9) {}
-                }
+                } else if(v.kind==10) i=clipEnd(i,v.length);
                 commands.push_back({first,i,{}});
             }
             bytes.assign(text.begin(),text.begin()+used);
@@ -54,9 +65,9 @@ struct Picture {
             } else if (v.kind==4) {
                 extra+=v.a/2;
             } else if (v.kind==5) {
-                if(v.offset<0 || v.length<0 || size_t(v.offset)+v.length>text.size())
-                    qFatal("Invalid UTF-8 span");
-                used=std::max(used,size_t(v.offset)+v.length);
+                keepText(v);
+            } else if (v.kind==10) {
+                i=clipEnd(i,v.length);
             } else if (v.kind==7) {
                 double x0=v.x, y0=v.y, x1=v.x, y1=v.y;
                 auto include=[&](double x, double y){
@@ -81,10 +92,19 @@ struct Picture {
         auto a=commands[i], b=old.commands[j];
         if (a.end-a.begin != b.end-b.begin) return false;
         const Op &x=ops[a.begin], &y=old.ops[b.begin];
-        if (x.kind==5 && y.kind==5)
-            return std::memcmp(&x,&y,offsetof(Op,offset))==0 && x.length==y.length &&
-                   (!x.length || std::memcmp(bytes.data()+x.offset,old.bytes.data()+y.offset,x.length)==0);
-        return std::memcmp(&x,&y,sizeof(Op)*(a.end-a.begin))==0;
+        if (x.kind!=5 && x.kind!=10)
+            return std::memcmp(&x,&y,sizeof(Op)*(a.end-a.begin))==0;
+        // Equal-size edits within a viewport need not change any Op.
+        for(int k=a.begin,l=b.begin;k<a.end;++k,++l) {
+            const auto& p=ops[k];
+            const auto& q=old.ops[l];
+            if(p.kind!=5) {
+                if(std::memcmp(&p,&q,sizeof(Op))) return false;
+            } else if(std::memcmp(&p,&q,offsetof(Op,offset)) || p.length!=q.length ||
+                      (p.length && std::memcmp(bytes.data()+p.offset,old.bytes.data()+q.offset,p.length)))
+                return false;
+        }
+        return true;
     }
 };
 

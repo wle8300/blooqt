@@ -250,21 +250,26 @@ class Scene final : public QSGNode {
     std::vector<quint16> indices;
     qreal scale=0;
     quint64 serial=0;
-    enum class Type { Mesh, Label, OpaqueRect };
+    int descendants=0;
+    int total() const { return int(nodes.size())+descendants; }
+    enum class Type { Mesh, Label, OpaqueRect, Clip };
     static Type type(const Op& v,qreal dpr) {
         if(v.kind==5) return Type::Label;
+        if(v.kind==10) return Type::Clip;
         // Preserve the original coverage for subpixel and rounded edges.
         // Let thin separators batch with neighboring vertex-color meshes.
         if(v.kind==1 && !v.a && (v.ink>>24)==255 && v.w*dpr>=8 && v.h*dpr>=8 &&
            mesh::alignedBox(v,1./dpr)) return Type::OpaqueRect;
         return Type::Mesh;
     }
+    void discard(QSGNode* node) {
+        if(node->type()==QSGNode::ClipNodeType)
+            descendants-=static_cast<Scene*>(node->firstChild())->total();
+        removeChildNode(node);
+        delete node;
+    }
     void erase(size_t from,size_t to) {
-        for(size_t i=from;i<to;++i) {
-            auto *node=nodes[i];
-            removeChildNode(node);
-            delete node;
-        }
+        for(size_t i=from;i<to;++i) discard(nodes[i]);
         nodes.erase(nodes.begin()+from,nodes.begin()+to);
     }
 public:
@@ -282,7 +287,7 @@ public:
            !std::memcmp(ops,prior.ops.data(),n*sizeof(Op)) &&
            (prior.bytes.empty() || (text.size()>=prior.bytes.size() &&
             !std::memcmp(text.data(),prior.bytes.data(),prior.bytes.size())))) {
-            stats.total=int(nodes.size());
+            stats.total=total();
             stats.ns=timer.nsecsElapsed();
             return stats;
         }
@@ -300,7 +305,6 @@ public:
         }
         cmds.resize(used);
         const size_t size=current.commands.size();
-        stats.total=int(size);
         // Preserve a stable suffix across additions/removals (focus rings,
         // zero-length arcs, hidden chart grids). Retain order for blending.
         size_t head=0, end=size;
@@ -324,16 +328,43 @@ public:
             auto*& node=nodes[i];
             const Op* before=node ? &prior.ops[prior.commands[i].begin] : nullptr;
             if(node && type(*before,dpr)!=kind) {
-                removeChildNode(node); delete node; node=nullptr;
+                discard(node); node=nullptr;
             }
             if(!node) {
                 if(kind==Type::Label) node=new Label(window,offscreen);
                 else if(kind==Type::OpaqueRect) node=new QSGSimpleRectNode;
-                else node=new Shape;
+                else if(kind==Type::Clip) {
+                    auto* clip=new QSGClipNode;
+                    clip->setIsRectangular(true);
+                    clip->appendChildNode(new Scene);
+                    node=clip;
+                } else node=new Shape;
                 if(i) insertChildNodeAfter(node,nodes[i-1]);
                 else prependChildNode(node);
             }
-            if(kind==Type::OpaqueRect) {
+            if(kind==Type::Clip) {
+                // Keep the scissor and its retained children independent.
+                // A changed label leaves sibling meshes and clips intact.
+                auto* clip=static_cast<QSGClipNode*>(node);
+                const QRectF box(op.x,op.y,op.w,op.h);
+                if(clip->clipRect()!=box) {
+                    clip->setClipRect(box);
+                    clip->markDirty(QSGNode::DirtyGeometry);
+                    ++stats.changed;
+                    ++stats.painted;
+                }
+                auto* scene=static_cast<Scene*>(clip->firstChild());
+                const int previous=scene->total();
+                const int count=box.isEmpty() ? 0 : op.length;
+                const auto child=scene->sync(window,ops+c.begin+1,count,current.bytes,force,offscreen);
+                descendants+=child.total-previous;
+                stats.changed+=child.changed;
+                stats.painted+=child.painted;
+                stats.vertexBytes+=child.vertexBytes;
+                stats.labels+=child.labels;
+                stats.tintHits+=child.tintHits;
+                continue;
+            } else if(kind==Type::OpaqueRect) {
                 auto* rect=static_cast<QSGSimpleRectNode*>(node);
                 rect->setColor(QColor::fromRgba(op.ink));
                 rect->setRect(op.x,op.y,op.w,op.h);
@@ -360,6 +391,7 @@ public:
             ++stats.changed;
             stats.painted+=c.end-c.begin;
         }
+        stats.total=total();
         std::swap(prior,current);
         stats.ns=timer.nsecsElapsed();
         return stats;

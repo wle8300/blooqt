@@ -35,6 +35,8 @@ priv struct Region {
 }
 
 priv struct Retained<M: Copy> {
+    width: f64 = 0.0
+    dynamic: bool = false
     enabled: bool = true
     eligible: bool = false
     inside: bool = false
@@ -104,14 +106,18 @@ pub fn scope<M: Copy + std.Storable>(ui: Input<M>, ordinal: i32, field: i32) -> 
 
 // Inspect only the skeleton outside cache boundaries. If any identity collides
 // or the order changes, no stale record can be matched by positional accident.
-priv fn collect_keys<M: Copy + std.Storable>(mut keys: Vec<i32>, node: Node<M>) -> bool {
+priv fn collect_keys<M: Copy + std.Storable>(mut keys: Vec<i32>, node: Node<M>, width: f64) -> bool {
     if node.cache_key > 0 {
         if keys.contains(node.cache_key) { return false }
         keys.push(node.cache_key)
         return true
     }
+    if node.body is .Adaptive {breakpoint} {
+        let i: u64 = if width < breakpoint { 0 } else { 1 }
+        return collect_keys(mut keys,node.children[i],width)
+    }
     for child in node.children {
-        if !collect_keys(mut keys, child) { return false }
+        if !collect_keys(mut keys, child,width) { return false }
     }
     true
 }
@@ -121,6 +127,12 @@ priv fn collect_keys<M: Copy + std.Storable>(mut keys: Vec<i32>, node: Node<M>) 
 // identity or enablement retires old hit tables even on an unchanged revision.
 priv fn collect_controls<M: Copy + std.Storable>(mut scene: Retained<M>, node: Node<M>) {
     if !node.has_controls { return }
+    if node.body is .Adaptive {breakpoint} {
+        let i: u64 = if scene.width < breakpoint { 0 } else { 1 }
+        scene.next_ids.push(i.to_i32())
+        collect_controls(mut scene,node.children[i])
+        return
+    }
     let id = node.info.id
     if id > 0 {
         if scene.ids.contains(id) { scene.duplicates.push(id) }
@@ -152,7 +164,7 @@ priv fn prepare_scene<M: Copy + std.Storable>(mut scene: Retained<M>, root: Node
     collect_controls(mut scene,root)
     if scene.previous_ids != scene.next_ids { scene.slots.clear() }
     std.mem.swap(mut scene.previous_ids,mut scene.next_ids)
-    scene.eligible = scene.enabled && collect_keys(mut scene.next, root)
+    scene.eligible = scene.enabled && collect_keys(mut scene.next, root,scene.width)
     if !scene.eligible || scene.order != scene.next { scene.slots.clear() }
     std.mem.swap(mut scene.order, mut scene.next)
 }
@@ -221,11 +233,12 @@ priv fn draw_region<M: Copy + std.Storable>(mut g: Graphics, mut ui: Input<M>, n
         let running = ui.timeline.active
         let conflicts = ui.timeline.conflicts
         ui.timeline.active = false
+        ui.scene.dynamic = false
         ui.scene.inside = true
         draw_fresh(mut g,mut ui,node,box,scale)
         ui.scene.inside = false
         if ui.scene.eligible {
-            let stable = !ui.scene.entering && !ui.timeline.active && conflicts == ui.timeline.conflicts
+            let stable = !ui.scene.dynamic && !ui.scene.entering && !ui.timeline.active && conflicts == ui.timeline.conflicts
             let saved = Snapshot {
                 key: if stable { key } else { 0 }, revision, box, scale, motion: ui.timeline.enabled,
                 cursor: local_cursor(ui.cursors,ui.controls,first), first,

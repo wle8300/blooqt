@@ -26,54 +26,75 @@ test "every editor changes only the selected profile and Reset works when disabl
     }
 }
 
-test "paging keeps the active editor and a disabled profile retains its volume" {
+test "filter by committed profile name while preserving IDs, selection and settings" {
     let s = State {}
-    apply(mut s, .Previous, 1)
-    assert s.page == 0
     apply(mut s, .Volume, 41)
-    apply(mut s, .Next, 1)
-    apply(mut s, .Next, 1)
-    assert s.page == 1 && s.selected == 0
+    update_text(mut s, .Search, "  sTuD  ")
+    assert matches(s.query) == [6i32]
     apply(mut s, .Select {id: 6}, 1)
     apply(mut s, .Volume, 53)
     apply(mut s, .Enabled, 0)
-    apply(mut s, .Previous, 1)
-    apply(mut s, .Select {id: 0}, 1)
-    apply(mut s, .Reset, 1)
-    assert s.profiles[0].volume == 65
+    assert s.details
+    apply(mut s, .Back, 1)
+    assert !s.details && s.query == "  sTuD  "
+    update_text(mut s, .Search, "ass")
+    assert matches(s.query) == [4i32, 9] && s.selected == 6
+    update_text(mut s, .Search, "音")
+    assert matches(s.query).is_empty() && s.selected == 6
+    apply(mut s, .Clear, 1)
+    assert s.query.is_empty() && matches(s.query).len() == TOTAL.to_u64()
+    assert s.profiles[0] == Profile {volume: 41}
     assert s.profiles[6] == Profile {volume: 53, enabled: false}
-    apply(mut s, .Next, 1)
-    apply(mut s, .Select {id: 6}, 1)
-    apply(mut s, .Enabled, 1)
-    assert s.profiles[6] == Profile {volume: 53}
+    apply(mut s, .Restore {id: 0}, 1)
+    assert s.selected == 6 && s.profiles[0].volume == 65
+    assert s.profiles[6] == Profile {volume: 53, enabled: false}
 }
 
-test "reject invalid profiles during restore and ignore unknown selections" {
+test "reject invalid profiles and invalid single-line search text during restore" {
     let s = State {}
     apply(mut s, .Select {id: -1}, 1)
     apply(mut s, .Select {id: TOTAL}, 1)
-    assert s.selected == 0 && valid(s)
+    apply(mut s, .Restore {id: -1}, 1)
+    apply(mut s, .Restore {id: TOTAL}, 1)
+    update_text(mut s, .Search, "Cinema\nStudio")
+    update_text(mut s, .Volume, "Studio")
+    assert s.selected == 0 && s.query.is_empty() && valid(s)
     assert !valid(State {profiles: []})
     assert !valid(State {selected: TOTAL})
-    assert !valid(State {page: -1})
-    assert !valid(State {page: PAGES})
+    assert !valid(State {query: "Cinema\r"})
+    assert !valid(State {query: std.text.from_scalar(0)})
     s.profiles[1].volume = 101
     assert !valid(s)
 }
 
-test "changing pages and replacing the editor retire in-flight profile presses" {
+test "replacing the visible rows or editor retires in-flight presses" {
     let s = State {}
     let ui = bqt.input<Action>()
-    let _ = bqt.render(mut ui, view(s), window(), 1080.0, 720.0)
-    let _ = bqt.route(mut ui, 1, 180.0, 197.0)
-    assert bqt.control_info(ui, 0) is .Some(first) && first.name == "Cinema" && first.captured
-    apply(mut s, .Next, 1)
-    let _ = bqt.render(mut ui, view(s), window(), 1080.0, 720.0)
-    assert bqt.control_info(ui, 0) is .Some(next) && next.name == "Studio" && !next.captured
-    assert bqt.route(mut ui, 3, 180.0, 197.0).event.is_none()
+    let _ = bqt.render(mut ui, view(s), window(), 1100.0, 760.0)
+    let _ = bqt.route(mut ui, 1, 180.0, 271.0)
+    assert bqt.control_info(ui, 2) is .Some(first) && first.name == "Cinema" && first.captured
+    update_text(mut s, .Search, "Studio")
+    let _ = bqt.render(mut ui, view(s), window(), 1100.0, 760.0)
+    assert bqt.control_info(ui, 2) is .Some(next) && next.id == 106 && !next.captured
+    assert bqt.route(mut ui, 3, 180.0, 271.0).event.is_none()
 
-    let _ = bqt.route(mut ui, 1, 938.0, 641.0)
+    let _ = bqt.route(mut ui, 1, 970.0, 680.0)
+    assert bqt.control_info(ui, 5) is .Some(reset) && reset.name == "Reset" && reset.captured
     apply(mut s, .Select {id: 6}, 1)
-    let _ = bqt.render(mut ui, view(s), window(), 1080.0, 720.0)
-    assert bqt.route(mut ui, 3, 938.0, 641.0).event.is_none()
+    let _ = bqt.render(mut ui, view(s), window(), 1100.0, 760.0)
+    assert bqt.route(mut ui, 3, 970.0, 680.0).event.is_none()
+}
+
+test "only one compact pane participates in input at a time" {
+    let s = State {}
+    let ui = bqt.input<Action>()
+    update_text(mut s, .Search, "Studio")
+    let _ = bqt.render(mut ui, view(s), window(), 480.0, 640.0)
+    assert bqt.control_info(ui, 2) is .Some(row) && row.id == 106
+    assert bqt.control_info(ui, 3).is_none()
+    apply(mut s, .Select {id: 6}, 1)
+    let _ = bqt.render(mut ui, view(s), window(), 480.0, 640.0)
+    assert bqt.control_info(ui, 0) is .Some(back) && back.name == "Back to profiles"
+    assert bqt.control_info(ui, 2) is .Some(slider) && slider.name == "Studio volume"
+    assert bqt.control_info(ui, 4).is_none()
 }

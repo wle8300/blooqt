@@ -3,6 +3,7 @@ namespace bqt
 // This fixed-width record is the only painting interface Qt needs.
 // Kinds 1..6 are rectangles, ellipses, strokes, arcs, text and radial washes.
 // Kinds 7..9 start, continue and finish a cubic path.
+// Kind 10 clips the following length records to its rectangle.
 @repr(C)
 pub struct Op {
     kind: i32

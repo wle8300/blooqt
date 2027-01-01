@@ -138,6 +138,19 @@ inline void paintFrame(QPainter& p, const Op* ops, int count, const char* utf8, 
             }
             pathOpen = false;
             break;
+        case 10:
+            if (op.length < 0 || op.length > count-i-1)
+                qFatal("Invalid clip span");
+            if (!box.isEmpty() && op.length) {
+                // Preserve both the containing viewport and the current
+                // damage rectangle. Children use the original coordinates.
+                p.save();
+                p.setClipRect(box, Qt::IntersectClip);
+                paintFrame(p, ops+i+1, op.length, utf8, capacity, glows);
+                p.restore();
+            }
+            i += op.length;
+            break;
         default:
             break;
         }

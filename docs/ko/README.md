@@ -4,7 +4,7 @@
 
 [Blood](https://blood-lang.org/)로 터치, 키보드, 마우스 입력을 지원하는 인터페이스를 만들고 Qt Quick으로 렌더링합니다. 상태, 뷰, 레이아웃, 입력, 전환 효과는 Blood로 정의합니다. C++17로 구현한 호스트가 그리기 명령을 Qt 장면 그래프에 전달합니다. QML은 필요하지 않습니다.
 
-**9단계 개발자 프리뷰** · Apple Silicon · macOS 15+ · Blood 0.0.28 · Qt 6.10.2
+**10단계 개발자 프리뷰** · Apple Silicon · macOS 15+ · Blood 0.0.28 · Qt 6.10.2
 
 [앱 20개 모두 보기](../../showcase/README.md) · [사용 방법 동영상 보기](../../showcase/media/tour.mp4) · [프레임워크 가이드 읽기](../../GUIDE.md) · [벤치마크 살펴보기](../../bench/README.md)
 
@@ -27,7 +27,7 @@ cd blooqt/showcase
 
 ## 첫 앱 빌드하기
 
-저장소 루트 디렉터리에서 시작하세요. 프레임워크와 쇼케이스는 서로 다른 Blood 워크스페이스에 있으며 각각 별도의 빌드 캐시를 사용합니다. 현재 루트 워크스페이스는 9단계 버전을 사용합니다. 저장소에 포함된 측정 데이터는 7단계와 8단계의 Cabin 성능을 비교한 결과입니다. 쇼케이스에는 벡터 그래픽, 제스처 처리, 세션 데이터 저장 기능이 추가되어 있습니다.
+저장소 루트 디렉터리에서 시작하세요. 프레임워크와 쇼케이스는 서로 다른 Blood 워크스페이스에 있으며 각각 별도의 빌드 캐시를 사용합니다. 현재 루트 워크스페이스는 10단계 버전을 사용합니다. 저장소에 포함된 측정 데이터는 7단계와 8단계의 Cabin 성능을 비교한 결과입니다. 쇼케이스에는 벡터 그래픽, 제스처 처리, 세션 데이터 저장 기능이 추가되어 있습니다.
 
 ```sh
 ./bootstrap.sh
@@ -36,7 +36,9 @@ cd blooqt/showcase
 
 [카운터 코드](../../examples/counter/app.blood)를 수정하고 저장해 핫 리로드를 시험해 보세요. 다이얼 연동, 레이아웃 재사용, 전환 효과는 [Cabin](../../cabin/app.blood)에서, 사용자가 직접 조작할 수 있는 파형은 [Signal Studio](../../examples/gallery/app.blood)에서 확인할 수 있습니다.
 
-`./build.sh preferences --dev` 명령으로 독립 실행형 예제 [Preferences](../../examples/preferences/app.blood)를 시작하세요. 두 번째 페이지에서 **Studio**를 선택하고 음량 슬라이더를 클릭한 뒤 방향키로 음량을 조절하세요. Tab과 Shift+Tab으로 컨트롤 사이를 이동할 수 있습니다.
+`./build.sh preferences --dev` 명령으로 독립 실행형 예제 [Preferences](../../examples/preferences/app.blood)를 시작하세요. 프로필 목록을 스크롤하거나 **Studio** 를 검색하세요. 해당 프로필을 선택하고 음량 슬라이더를 클릭한 뒤 방향키로 음량을 조절하세요. 슬라이더를 마우스 오른쪽 버튼으로 클릭하고 **Restore defaults** 를 선택하세요. Tab과 Shift+Tab으로 컨트롤 사이를 이동할 수 있습니다.
+
+오프스크린 테스트에서는 Qt 접근성 인터페이스를 통해 각 컨트롤의 이름, 값, 동작을 확인합니다. VoiceOver와 같은 운영체제 내장 화면 읽기 프로그램을 사용한 검증은 아직 진행하지 않았습니다.
 
 ## 로컬에서 검증하기
 
@@ -54,4 +56,4 @@ cd blooqt/showcase
 
 blooqt에서 자체 개발한 코드와 작성한 문서에는 [MIT 라이선스](../../LICENSE)가 적용됩니다. Blood, Qt 및 기타 서드 파티 구성 요소에는 각각의 기존 라이선스가 적용됩니다. [서드 파티 고지 사항](../../notices/)을 참고하세요.
 
-<!-- README.md sha256 aab96c2bed04fc6623bdfa351c41f4ceca7b9cc815a0a590557c8b8c7c5f9d00 -->
+<!-- README.md sha256 16db7628950b53f64a4e54a52c950b05f189d768530baff4ecad082ec214e1c3 -->

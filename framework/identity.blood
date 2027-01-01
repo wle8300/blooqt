@@ -2,7 +2,7 @@ namespace bqt
 
 /// The part distinguishes focusable children of one compound control.
 @derive(Copy, Eq)
-pub enum Role { Button, Toggle, Checkbox, Slider, Dial, Segment, Step, Decrease, Increase }
+pub enum Role { Button, Toggle, Checkbox, Slider, Dial, Segment, Step, Decrease, Increase, Search, MenuItem, ScrollBar }
 
 @derive(Copy, Eq)
 priv struct Target {
@@ -13,6 +13,7 @@ priv struct Target {
 }
 
 priv struct Control {
+    selected: bool = false
     id: i32 = 0
     name: str = ""
     enabled: bool = true
@@ -32,6 +33,7 @@ priv fn bind_control<M: Copy + std.Storable>(mut child: Node<M>, move info: Cont
     if child.body is .Enter {motion: _} {
         bind_control(mut child.children[0],move info)
     } else {
+        info.selected = child.info.selected
         child.info = move info
     }
 }
@@ -60,7 +62,7 @@ priv struct Pane<M: Copy> {
 }
 
 /// A value copy of a registered control, in traversal order. Zero denotes
-/// positional identity. Labels belong to Blood and never cross the C interface.
+/// positional identity. Native adapters receive bounded copies of labels.
 pub struct ControlInfo {
     id: i32
     name: str
@@ -81,7 +83,7 @@ pub fn control_info<M: Copy>(ui: Input<M>, index: i32) -> Option<ControlInfo> {
         id: if hit.identity.id > 0 { hit.identity.id } else { 0 },
         name: hit.name.clone(), role: hit.identity.role, part: hit.identity.part,
         enabled: hit.enabled, focused, focus_visible: focused && ui.cursors.keyboard,
-        captured: hit.identity == ui.cursors.pressed, box: hit.box
+        captured: hit.identity == ui.cursors.pressed, box: visible_box(hit)
     })
 }
 

@@ -1,0 +1,101 @@
+namespace bqt
+
+priv fn dismiss<M: Copy>(mut ui: Input<M>) {
+    ui.cursors.focus = ui.desktop.restore
+    ui.cursors.pressed = Target {}
+    ui.cursors.hover = Target {}
+    ui.desktop.menu_pressed = false
+    ui.desktop.owner = Target {}
+    ui.timeline.patch = .Idle
+}
+
+priv fn open_menu<M: Copy>(mut ui: Input<M>, index: i32, keyboard: bool) -> bool {
+    if index < 0 || index.to_u64() >= ui.controls.len() { return false }
+    let hit = ui.controls[index.to_u64()]
+    if !hit.enabled || hit.secondary.is_none() { return false }
+    let owner = hit.identity
+    ui.desktop.drag = Pan {}
+    ui.desktop.owner = owner
+    ui.desktop.restore = if ui.cursors.focus.id == 0 { owner } else { ui.cursors.focus }
+    ui.desktop.menu_pressed = false
+    ui.cursors = Cursors {focus: owner,keyboard}
+    ui.timeline.patch = .Idle
+    reveal_focus(mut ui)
+    true
+}
+
+/// 1 opens at a point, 2 at the keyboard target, 3 dismisses, 4 finds
+/// a search control. These commands do not synthesize pointer events.
+pub fn command<M: Copy>(mut ui: Input<M>, kind: i32, x: f64, y: f64) -> bool {
+    if kind == 3 {
+        if ui.desktop.owner.id == 0 { return false }
+        dismiss(mut ui)
+        return true
+    }
+    if ui.desktop.owner.id != 0 { return false }
+    if kind == 4 {
+        for h in ui.controls {
+            if h.enabled && h.identity.role is .Search {
+                let target = h.identity
+                ui.desktop.owner = Target {}
+                ui.cursors = Cursors {focus: target,keyboard: true}
+                ui.timeline.patch = .Idle
+                reveal_focus(mut ui)
+                return true
+            }
+        }
+        return false
+    }
+    if kind == 1 && std.f64.is_finite(x) && std.f64.is_finite(y) {
+        let index = pick(ui.controls,x,y)
+        return open_menu(mut ui,index,false)
+    }
+    if kind == 2 {
+        let index = locate(ui.controls,ui.cursors.focus)
+        return open_menu(mut ui,index,true)
+    }
+    false
+}
+
+priv fn finish_desktop<M: Copy + std.Storable>(mut g: Graphics, mut ui: Input<M>, width: f64, height: f64) {
+    let owner = ui.desktop.owner
+    if owner.id == 0 { return }
+    let at = locate(ui.controls,owner)
+    if at < 0 { dismiss(mut ui); return }
+    let live = ui.controls[at.to_u64()].clone()
+    let .Some(action) = live.secondary else { dismiss(mut ui); return }
+    let r = visible_box(live)
+    if r.w <= 0.0 || r.h <= 0.0 { dismiss(mut ui); return }
+    let title = live.menu_title.clone()
+    let w = std.f64.min(228.0,width-16.0)
+    let x = std.f64.max(8.0,std.f64.min(r.x,width-w-8.0))
+    let y = if r.y+r.h+64.0 <= height { r.y+r.h+4.0 } else { std.f64.max(8.0,r.y-56.0) }
+    let box = rect(x,y,w,52.0)
+    let identity = Target {id: owner.id,role: .MenuItem,part: owner.part}
+    ui.controls.push(Hit {box,identity,mode: .Activate,enabled: true,action: action.clone(),
+        name: title.clone(),range: Range {value: 0,high: 1},target: 1})
+    ui.cursors.focus = identity
+    let active = ui.desktop.menu_pressed || ui.cursors.hover == identity
+    fill(mut g,rect(x-4.0,y-2.0,w+8.0,62.0),0x69000000,16.0)
+    fill(mut g,box,if ui.cursors.keyboard { 0xffffcf91 } else { 0xff647386 },12.0)
+    fill(mut g,centered(box,w-4.0,48.0),if active { 0xff40536b } else { 0xff243245 },10.0)
+    label(mut g,box,title,Font {size: 18.0,weight: 600.0,align: .Center},1.0)
+}
+
+priv fn menu_input<M: Copy>(mut ui: Input<M>, kind: i32, x: f64, y: f64) -> Response<M> {
+    let row = ui.controls[ui.controls.len()-1]
+    if !(row.identity.role is .MenuItem) { return reply<M>(.None,1) }
+    let inside = contains(row.box,x,y)
+    if kind == 1 && !inside { dismiss(mut ui); return reply<M>(.None,1) }
+    if kind == 1 { ui.desktop.menu_pressed = true }
+    if kind == 2 || kind == 6 { ui.cursors.hover = if inside { row.identity } else { Target {} } }
+    if kind == 7 || kind == 8 || kind == 10 || kind == 11 { ui.cursors.keyboard = true }
+    if kind == 4 { dismiss(mut ui); return reply<M>(.None,1) }
+    if kind == 9 || kind == 3 {
+        let activate = kind == 9 || (ui.desktop.menu_pressed && inside)
+        let action = row.action
+        dismiss(mut ui)
+        if activate { return reply<M>(.Some(Event {action,value: 1}),1) }
+    }
+    reply<M>(.None,1)
+}

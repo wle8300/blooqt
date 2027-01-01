@@ -28,6 +28,10 @@ struct LayerPlan {
             if(a<cursor || b<=a || b>n) return false;
             cursor=b;
         }
+        // A dense region can start inside a viewport, and compact icons can
+        // sit across its edge. Keep clipped frames in the main scene so that
+        // the enclosing scissor always owns every descendant.
+        for(int i=0;i<n;++i) if(ops[i].kind==10) return true;
         cursor=0;
         int spare=Limit-regions;
         auto retain=[&](int a,int b,Pass pass) {

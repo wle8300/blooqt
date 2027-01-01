@@ -15,6 +15,7 @@ pub struct Layout {
 
 pub struct Window {
     title: str
+    logical: bool = false
     width: i32 = 1000
     height: i32 = 620
     min_width: i32 = 680
@@ -38,10 +39,15 @@ pub struct Range {
     value: i32
     low: i32 = 0
     high: i32
+    // One model tick in the units presented to an accessibility client.
+    unit_step: f64 = 1.0
 }
 
 priv enum Widget<M: Copy> {
     Row, Column, Space,
+    Adaptive { breakpoint: f64 },
+    Scroll { key: i32, height: f64 },
+    Search { value: str, placeholder: str, action: M },
     Action { action: M },
     Pages { earlier: M, later: M },
     Enter { motion: Entrance },
@@ -61,6 +67,8 @@ priv enum Widget<M: Copy> {
 
 /// All controls carry the application's message type. Layout nodes compose recursively.
 pub struct Node<M: Copy> {
+    priv secondary: Option<M> = .None
+    priv menu_title: str = ""
     priv has_controls: bool = false
     priv info: Control = Control {}
     priv cache_key: i32 = 0

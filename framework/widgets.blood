@@ -8,6 +8,7 @@ priv fn register<M: Copy>(mut ui: Input<M>, info: Control, role: Role, part: i32
     let id = if info.id > 0 { info.id } else { -1 - ui.controls.len().to_i32() }
     let identity = Target {id,role,part}
     hit.identity = identity
+    hit.selected = info.selected
     hit.enabled = hit.enabled && info.enabled && !(id > 0 && ui.scene.duplicates.contains(id))
     let name = if info.name.is_empty() { fallback.clone() } else { info.name.clone() }
     hit.name = match role {
@@ -130,6 +131,7 @@ priv fn paint_dial<M: Copy>(mut g: Graphics, mut ui: Input<M>, info: Control, bo
     let size = std.f64.min(box.w, box.h)
     let dial_box = centered(box, size, size)
     let light = register(mut ui, info, .Dial, 0, title, Hit {box: dial_box, mode: .Drag, action, range,
+                                       text: if unit.is_empty() { number.clone() } else { "${number} ${unit}" },
                                        target: range.value, enabled: true})
     let cx = dial_box.x + size*0.5
     let cy = dial_box.y + size*0.487

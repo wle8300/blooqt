@@ -49,7 +49,23 @@ priv fn draw_fresh<M: Copy + std.Storable>(mut g: Graphics, mut ui: Input<M>, no
     fill(mut g, box, node.style.background, std.f64.max(0.0, node.style.radius * scale))
     let r = inner_box(box, node.style, scale)
     let start_op = g.ops.len()
+    let start_hit = ui.controls.len()
     match node.body {
+        .Adaptive {breakpoint} => {
+            let i: u64 = if ui.scene.width < breakpoint { 0 } else { 1 }
+            draw(mut g,mut ui,node.children[i],box,scale)
+        }
+        .Scroll {key,height} => draw_scroll(mut g,mut ui,node,r,scale,key,height)
+        .Search {value,placeholder,action} => {
+            let light = register(mut ui,node.info,.Search,0,placeholder,Hit {
+                box: r,mode: .Activate,action,range: Range {value: 0,high: 1},target: 0,enabled: true,
+                text: value.clone(),placeholder: placeholder.clone()
+            })
+            let focus = light is .Focus
+            fill(mut g,r,if focus { 0xffffcb83 } else if light is .Hover { 0xff72849a } else { 0xff405065 },12.0*scale)
+            let pad = if focus { 4.0 } else { 2.0 }
+            fill(mut g,centered(r,r.w-pad,r.h-pad),0xff101822,11.0*scale)
+        }
         .Action {action} => {
             let light = register(mut ui,node.info,.Button,0,"Button",Hit {
                 box,mode: .Activate,action,range: Range {value: 0,high: 1},target: 1,enabled: true
@@ -124,6 +140,12 @@ priv fn draw_fresh<M: Copy + std.Storable>(mut g: Graphics, mut ui: Input<M>, no
         .Badge {label, accent} => paint_badge(mut g, r, scale, label, accent)
         .Sparkline {points, grid, accent} => paint_sparkline(mut g, r, scale, points, grid, accent)
     }
+    if node.secondary is .Some(action) {
+        for i in start_hit..ui.controls.len() {
+            ui.controls[i].secondary = .Some(action.clone())
+            ui.controls[i].menu_title = node.menu_title.clone()
+        }
+    }
     if !node.info.enabled || (node.info.id > 0 && ui.scene.duplicates.contains(node.info.id)) {
         // Disabled controls remain visible but never advertise a hover or an action.
         // Subsequent patches must not replace the dimmed op colors.
@@ -145,7 +167,23 @@ pub fn render<M: Copy + std.Storable>(mut ui: Input<M>, move root: Node<M>, conf
 
 /// Render the same declarative tree across animation and pointer updates.
 pub fn render_view<M: Copy + std.Storable>(mut ui: Input<M>, root: Node<M>, config: Window, width: f64, height: f64) -> Frame {
-    let scale = std.f64.min(width / config.width.to_f64(), height / config.height.to_f64())
+    let scale = if config.logical { 1.0 } else {
+        std.f64.min(width / config.width.to_f64(), height / config.height.to_f64())
+    }
+    ui.scene.width = width
+    if !ui.desktop.views.is_empty() {
+        let at = if ui.cursors.keyboard { locate(ui.controls,ui.cursors.focus) } else { -1 }
+        for i in 0..ui.desktop.views.len() {
+            ui.desktop.views[i].active = false
+            ui.desktop.views[i].focus_bottom = 0.0
+            if at >= 0 {
+                let hit = ui.controls[at.to_u64()]
+                if hit.viewport == ui.desktop.views[i].key {
+                    ui.desktop.views[i].focus_bottom = hit.box.y + hit.box.h - hit.clip.y
+                }
+            }
+        }
+    }
     ui.controls.clear()
     ui.panes.clear()
     begin_motion(mut ui.timeline)
@@ -155,6 +193,7 @@ pub fn render_view<M: Copy + std.Storable>(mut ui: Input<M>, root: Node<M>, conf
     if ui.scene.eligible {
         ui.scene.slots.truncate(ui.scene.regions.len())
     }
+    finish_desktop(mut g,mut ui,width,height)
     reconcile(mut ui)
     ui.scene.total = g.ops.len().to_i32()
     Frame { ops: move g.ops, text: move g.text }

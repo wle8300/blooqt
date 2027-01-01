@@ -1,0 +1,95 @@
+namespace bqt
+
+// No runtime references cross the C boundary. The three UTF-8 strings are
+// contiguous in AccessFrame.strings, starting at offset.
+@repr(C)
+pub struct Access {
+    id: i32, role: i32, part: i32, flags: i32
+    value: i32, low: i32, high: i32
+    offset: i32, name_len: i32, text_len: i32, hint_len: i32
+    x: f64, y: f64, w: f64, h: f64, unit_step: f64
+}
+pub struct AccessFrame { rows: Vec<Access>, strings: str }
+
+priv fn role_code(role: Role) -> i32 {
+    match role {
+        .Button => 1, .Toggle => 2, .Checkbox => 3, .Slider => 4, .Dial => 5,
+        .Segment => 6, .Step => 7, .Decrease => 8, .Increase => 9, .Search => 10,
+        .MenuItem => 11, .ScrollBar => 12
+    }
+}
+
+pub fn describe<M: Copy>(ui: Input<M>) -> AccessFrame {
+    let frame = AccessFrame {rows: [],strings: ""}
+    for h in ui.controls {
+        let key = h.identity
+        if (key.role is .MenuItem) != (ui.desktop.owner.id != 0) { continue }
+        let r = visible_box(h)
+        let flags: i32 = 0
+        if h.enabled { flags += 1 }
+        if key == ui.cursors.focus { flags += 2 }
+        if (key.role is .Toggle | .Checkbox && h.target == 0) ||
+           (key.role is .Segment | .Step && h.target == h.range.value) { flags += 4 }
+        if h.selected { flags += 8 }
+        if r.w <= 0.0 || r.h <= 0.0 { flags += 16 }
+        if h.secondary.is_some() { flags += 32 }
+        frame.rows.push(Access {id: key.id,role: role_code(key.role),part: key.part,flags,
+            value: h.range.value, low: h.range.low, high: h.range.high,
+            offset: frame.strings.len().to_i32(), name_len: h.name.len().to_i32(),
+            text_len: h.text.len().to_i32(), hint_len: h.placeholder.len().to_i32(),
+            x: r.x,y: r.y,w: r.w,h: r.h,
+            unit_step: if std.f64.is_finite(h.range.unit_step) && h.range.unit_step > 0.0 {
+                h.range.unit_step
+            } else { 1.0 }})
+        frame.strings.push(h.name)
+        frame.strings.push(h.text)
+        frame.strings.push(h.placeholder)
+    }
+    move frame
+}
+
+pub fn field_action<M: Copy>(ui: Input<M>, id: i32) -> Option<M> {
+    let target = ui.cursors.focus
+    if target.id != id || !(target.role is .Search) || ui.desktop.owner.id != 0 { return .None }
+    let index = locate(ui.controls,target)
+    if index < 0 { return .None }
+    .Some(ui.controls[index.to_u64()].action)
+}
+
+/// Focus, activate, increase, decrease, set value or show menu. Resolve the
+/// live key again so stale clients cannot act on a removed or disabled row.
+pub fn perform<M: Copy>(mut ui: Input<M>, id: i32, role: i32, part: i32, kind: i32, value: i32) -> Response<M> {
+    if kind < 1 || kind > 6 || (role == 11) != (ui.desktop.owner.id != 0) {
+        return reply<M>(.None,0)
+    }
+    let index = -1
+    for i in 0..ui.controls.len() {
+        let h = ui.controls[i]
+        if h.enabled && h.identity.id == id && role_code(h.identity.role) == role && h.identity.part == part {
+            index = i.to_i32()
+            break
+        }
+    }
+    if index < 0 { return reply<M>(.None,0) }
+    if kind == 6 { return reply<M>(.None,if open_menu(mut ui,index,true) { 1 } else { 0 }) }
+    let hit = ui.controls[index.to_u64()]
+    let ranged = hit.identity.role is .Slider | .Dial | .ScrollBar
+    if (kind >= 3 && !ranged) || (kind == 2 && (ranged || role == 10)) { return reply<M>(.None,0) }
+    let key = hit.identity
+    let range = hit.range
+    let action = hit.action
+    ui.desktop.drag = Pan {}
+    ui.cursors = Cursors {focus: key,keyboard: true}
+    ui.timeline.patch = .Idle
+    reveal_focus(mut ui)
+    if kind == 1 { return reply<M>(.None,1) }
+    if kind == 2 { return route(mut ui,9,0.0,0.0) }
+    let next = std.num.clamp(value,range.low,range.high)
+    if kind == 3 { next = if range.value < range.high { range.value+1 } else { range.high } }
+    if kind == 4 { next = if range.value > range.low { range.value-1 } else { range.low } }
+    if role == 12 {
+        let _ = shift(mut ui.desktop,id,(next-range.value).to_f64())
+        return reply<M>(.None,1)
+    }
+    reply<M>(.Some(Event {action,value: next}),1)
+}

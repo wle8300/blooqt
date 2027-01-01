@@ -1,0 +1,258 @@
+namespace bqt
+
+/// Choose one subtree using the logical window width. Inactive controls do
+/// not participate in duplicate detection, layout, accessibility or Tab order.
+pub fn adaptive<M: Copy + std.Storable>(move compact: Node<M>, move wide: Node<M>, breakpoint: f64) -> Node<M> {
+    Node {body: .Adaptive {breakpoint},has_controls: true,style: Layout {},children: [move compact,move wide]}
+}
+
+/// One uniformly spaced, vertically scrollable list. The positive key owns
+/// its offset independently of the rows' stable control IDs.
+pub fn scroll<M: Copy + std.Storable>(move children: Vec<Node<M>>, key: i32, row_height: f64, layout: Layout) -> Node<M> {
+    Node {body: .Scroll {key,height: row_height},has_controls: true,style: layout,children}
+}
+
+pub fn search<M: Copy>(move value: str, move placeholder: str, action: M, layout: Layout) -> Node<M> {
+    leaf<M>(.Search {value,placeholder,action},layout)
+}
+
+/// Bind an action to the originating control, even when the row is not selected.
+pub fn context<M: Copy + std.Storable>(move child: Node<M>, move title: str, action: M) -> Node<M> {
+    child.secondary = .Some(action)
+    child.menu_title = move title
+    move child
+}
+
+pub fn selected<M: Copy + std.Storable>(move child: Node<M>, selected: bool) -> Node<M> {
+    child.info.selected = selected
+    move child
+}
+
+priv struct Viewport {
+    key: i32
+    box: Rect
+    bar: Rect
+    thumb: Rect
+    offset: f64
+    limit: f64
+    active: bool = true
+    focus_bottom: f64 = 0.0
+}
+
+@derive(Copy)
+priv struct Pan {
+    key: i32 = 0
+    start: f64 = 0.0
+    offset: f64 = 0.0
+    active: bool = false
+    thumb: bool = false
+}
+
+priv struct Desktop {
+    views: Vec<Viewport>
+    drag: Pan = Pan {}
+    threshold: f64 = 8.0
+    owner: Target = Target {}
+    restore: Target = Target {}
+    menu_pressed: bool = false
+}
+
+priv fn visible_box<M: Copy>(hit: Hit<M>) -> Rect {
+    let r = hit.box
+    if hit.viewport == 0 { return r }
+    let clip = hit.clip
+    let x = std.f64.max(r.x,clip.x)
+    let y = std.f64.max(r.y,clip.y)
+    rect(x,y,std.f64.max(0.0,std.f64.min(r.x+r.w,clip.x+clip.w)-x),
+             std.f64.max(0.0,std.f64.min(r.y+r.h,clip.y+clip.h)-y))
+}
+
+priv fn draw_scroll<M: Copy + std.Storable>(mut g: Graphics, mut ui: Input<M>, node: Node<M>, box: Rect,
+                                          scale: f64, key: i32, height: f64) {
+    if key <= 0 || height <= 0.0 || box.w <= 0.0 || box.h <= 0.0 { return }
+    let row = height*scale
+    let gap = std.f64.max(node.style.gap*scale,0.0)
+    let limit = std.f64.max(0.0,(row+gap)*node.children.len().to_f64()-gap-box.h)
+    let slot = ui.desktop.views.len()
+    let offset = 0.0
+    for i in 0..ui.desktop.views.len() {
+        if ui.desktop.views[i].key == key {
+            if ui.desktop.views[i].active { return }
+            slot = i
+            let old = ui.desktop.views[i]
+            offset = std.num.clamp(old.offset,0.0,limit)
+            // Preserve the visible keyboard target when the viewport shrinks.
+            // Explicit wheel movement may still scroll focus out of view.
+            if old.focus_bottom > box.h && old.focus_bottom <= old.box.h {
+                offset = std.f64.min(limit,offset+old.focus_bottom-box.h)
+            }
+            break
+        }
+    }
+    let rail = if limit > 0.0 { std.f64.min(22.0*scale,box.w/4.0) } else { 0.0 }
+    let clip = rect(box.x,box.y,box.w-rail,box.h)
+    let bar = rect(clip.x+clip.w,box.y,rail,box.h)
+    let length = std.f64.min(box.h,std.f64.max(32.0*scale,box.h*box.h/(box.h+limit)))
+    let pos = if limit > 0.0 { (box.h-length)*offset/limit } else { 0.0 }
+    let thumb = rect(bar.x,box.y+pos,rail,length)
+    let pane = Viewport {key,box,bar,thumb,offset,limit}
+    if slot == ui.desktop.views.len() { ui.desktop.views.push(move pane) }
+    else { ui.desktop.views[slot] = move pane }
+    // The live hit table includes offscreen rows for Tab and screen readers.
+    // One bounded drawing interval clips glyphs, paths and fills together.
+    let first = ui.controls.len()
+    let marker = g.ops.len()
+    g.ops.push(Op {kind: 10,x: clip.x,y: clip.y,w: clip.w,h: clip.h})
+    let inside = ui.scene.inside
+    ui.scene.inside = true
+    ui.scene.dynamic = true
+    for i in 0..node.children.len() {
+        let y = box.y + i.to_f64()*(row+gap) - offset
+        let before = ui.controls.len()
+        let op_at = g.ops.len()
+        let text_at = g.text.len()
+        draw(mut g,mut ui,node.children[i],rect(clip.x,y,clip.w,row),scale)
+        for j in before..ui.controls.len() {
+            ui.controls[j].viewport = key
+            ui.controls[j].clip = clip
+        }
+        if y >= box.y+box.h || y+row <= box.y {
+            g.ops.truncate(op_at)
+            g.text = g.text[0..text_at].clone()
+        }
+    }
+    ui.scene.inside = inside
+    g.ops[marker].length = (g.ops.len()-marker-1).to_i32()
+    if limit > 0.0 {
+        fill(mut g,centered(bar,4.0*scale,box.h),0xff2c3847,2.0*scale)
+        let held = ui.desktop.drag.key == key && ui.desktop.drag.thumb
+        fill(mut g,centered(thumb,if held { 10.0*scale } else { 7.0*scale },length),
+             if held { 0xffffc276 } else { 0xff788ba1 },5.0*scale)
+        if ui.controls.len() > first {
+            let action = ui.controls[first].action
+            let value = std.f64.round(offset).to_i32()
+            let _ = register(mut ui,Control {id: key},.ScrollBar,0,"Scroll",Hit {
+                box: bar, mode: .Slide, action, range: Range {value,high: std.f64.ceil(limit).to_i32()},
+                target: value, enabled: true
+            })
+        }
+    }
+    // A clipped span may have dropped offscreen draw records.
+    ui.timeline.patch = .Idle
+}
+
+priv fn shift(mut desktop: Desktop, key: i32, delta: f64) -> bool {
+    for i in 0..desktop.views.len() {
+        let v = desktop.views[i]
+        if v.key != key || !v.active { continue }
+        let next = std.num.clamp(v.offset+delta,0.0,v.limit)
+        desktop.views[i].offset = next
+        return v.offset != next
+    }
+    false
+}
+
+priv fn reveal_focus<M: Copy>(mut ui: Input<M>) {
+    let i = locate(ui.controls,ui.cursors.focus)
+    if i < 0 { return }
+    let h = ui.controls[i.to_u64()]
+    let key = h.viewport
+    if key == 0 { return }
+    let top = h.box.y - h.clip.y
+    let bottom = top + h.box.h - h.clip.h
+    let _ = shift(mut ui.desktop,key,if top < 0.0 { top } else { std.f64.max(bottom,0.0) })
+}
+
+priv fn scroll_page<M: Copy>(mut ui: Input<M>, down: bool) -> bool {
+    let focus = locate(ui.controls,ui.cursors.focus)
+    let key = if focus < 0 { 0 } else if ui.cursors.focus.role is .ScrollBar {
+        ui.cursors.focus.id
+    } else { ui.controls[focus.to_u64()].viewport }
+    let pane = -1
+    for i in 0..ui.desktop.views.len() {
+        let v = ui.desktop.views[i]
+        if !v.active || v.limit <= 0.0 { continue }
+        if key == v.key { pane = i.to_i32(); break }
+        pane = if pane == -1 { i.to_i32() } else { -2 }
+    }
+    if pane < 0 { return false }
+    let v = ui.desktop.views[pane.to_u64()]
+    let amount = if down { v.box.h*0.9 } else { -v.box.h*0.9 }
+    let moved = shift(mut ui.desktop,v.key,amount)
+    if moved && key == v.key && !(ui.cursors.focus.role is .ScrollBar) {
+        let delta = ui.desktop.views[pane.to_u64()].offset-v.offset
+        let y = ui.controls[focus.to_u64()].box.y + delta
+        let best = std.f64.INFINITY
+        for hit in ui.controls {
+            if !hit.enabled || hit.viewport != key { continue }
+            let d = std.f64.abs(hit.box.y-y)
+            if d < best {
+                best = d
+                ui.cursors.focus = hit.identity
+                ui.cursors.keyboard = true
+            }
+        }
+    }
+    moved
+}
+
+/// Wheel deltas are already converted by Qt to the user's scroll direction.
+/// Positive values here move down in the document, with no integer rounding.
+pub fn scroll_by<M: Copy>(mut ui: Input<M>, x: f64, y: f64, delta: f64) -> bool {
+    if !std.f64.is_finite(x) || !std.f64.is_finite(y) || !std.f64.is_finite(delta) ||
+       ui.desktop.owner.id != 0 || ui.desktop.drag.key != 0 { return false }
+    for i in 0..ui.desktop.views.len() {
+        let v = ui.desktop.views[i]
+        if v.active && contains(v.box,x,y) {
+            if !shift(mut ui.desktop,v.key,delta) { return false }
+            ui.timeline.patch = .Idle
+            ui.cursors.hover = Target {}
+            return true
+        }
+    }
+    false
+}
+
+pub fn drag_distance<M: Copy>(mut ui: Input<M>, threshold: f64) {
+    if std.f64.is_finite(threshold) && threshold >= 0.0 { ui.desktop.threshold = std.f64.max(0.01,threshold) }
+}
+
+priv fn pan_input<M: Copy>(mut ui: Input<M>, kind: i32, x: f64, y: f64) -> bool {
+    if kind == 1 {
+        ui.desktop.drag = Pan {}
+        for v in ui.desktop.views {
+            if !v.active || v.limit <= 0.0 || !contains(v.box,x,y) { continue }
+            if contains(v.bar,x,y) {
+                let inside = contains(v.thumb,x,y)
+                let start = if inside { y } else { v.thumb.y + v.thumb.h/2.0 }
+                ui.desktop.drag = Pan {key: v.key,start,offset: v.offset,active: true,thumb: true}
+                ui.cursors.pressed = Target {}
+                ui.cursors.hover = Target {}
+                if inside { return true }
+                break
+            }
+            let at = pick(ui.controls,x,y)
+            if at >= 0 && !(ui.controls[at.to_u64()].mode is .Activate) { return false }
+            ui.desktop.drag = Pan {key: v.key,start: y,offset: v.offset}
+            return false
+        }
+    }
+    let pan = ui.desktop.drag
+    if pan.key == 0 { return false }
+    if kind == 3 && !pan.active && std.f64.abs(y-pan.start) < ui.desktop.threshold {
+        ui.desktop.drag = Pan {}
+        return false
+    }
+    if !pan.active && std.f64.abs(y-pan.start) < ui.desktop.threshold { return false }
+    ui.cursors.pressed = Target {}
+    ui.cursors.hover = Target {}
+    ui.desktop.drag.active = true
+    for i in 0..ui.desktop.views.len() {
+        let v = ui.desktop.views[i]
+        if !v.active || v.key != pan.key { continue }
+        let scale = if pan.thumb { v.limit/std.f64.max(1.0,v.box.h-v.thumb.h) } else { -1.0 }
+        ui.desktop.views[i].offset = std.num.clamp(pan.offset+(y-pan.start)*scale,0.0,v.limit)
+    }
+    if kind == 3 { ui.desktop.drag = Pan {} }
+    true
+}

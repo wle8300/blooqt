@@ -32,23 +32,9 @@ public:
             dlclose(image);
     }
 
-    decltype(&::ui_incremental) ui_incremental = nullptr;
-    decltype(&::ui_dial_patch) ui_dial_patch = nullptr;
-    decltype(&::ui_patch_kind) ui_patch_kind = nullptr;
-    decltype(&::ui_paint_only) ui_paint_only = nullptr;
-    decltype(&::ui_toggle_patch) ui_toggle_patch = nullptr;
-    decltype(&::ui_step_patch) ui_step_patch = nullptr;
-    decltype(&::ui_layers) ui_layers = nullptr;
-    decltype(&::ui_work) ui_work = nullptr;
-    decltype(&::ui_scope) ui_scope = nullptr;
-    decltype(&::ui_time) ui_time = nullptr;
-    decltype(&::ui_animating) ui_animating = nullptr;
-    decltype(&::ui_open) ui_open = nullptr;
-    decltype(&::ui_close) ui_close = nullptr;
-    decltype(&::ui_input) ui_input = nullptr;
-    decltype(&::ui_frame) ui_frame = nullptr;
-    decltype(&::ui_config) ui_config = nullptr;
-    decltype(&::ui_title) ui_title = nullptr;
+#define BQT_API(name) decltype(&::name) name = nullptr;
+#include "exports.def"
+#undef BQT_API
     decltype(&::ui_snapshot) ui_snapshot = nullptr;
     decltype(&::ui_restore) ui_restore = nullptr;
     decltype(&::ui_abi) ui_abi = nullptr;
@@ -67,23 +53,9 @@ public:
 #define BQT_LOOKUP(name) \
         name = reinterpret_cast<decltype(name)>(dlsym(image, #name)); \
         if (!name) { qWarning("Missing export " #name); return false; }
-        BQT_LOOKUP(ui_incremental)
-        BQT_LOOKUP(ui_work)
-        BQT_LOOKUP(ui_scope)
-        BQT_LOOKUP(ui_layers)
-        BQT_LOOKUP(ui_step_patch)
-        BQT_LOOKUP(ui_paint_only)
-        BQT_LOOKUP(ui_toggle_patch)
-        BQT_LOOKUP(ui_dial_patch)
-        BQT_LOOKUP(ui_patch_kind)
-        BQT_LOOKUP(ui_time)
-        BQT_LOOKUP(ui_animating)
-        BQT_LOOKUP(ui_open)
-        BQT_LOOKUP(ui_close)
-        BQT_LOOKUP(ui_input)
-        BQT_LOOKUP(ui_frame)
-        BQT_LOOKUP(ui_config)
-        BQT_LOOKUP(ui_title)
+#define BQT_API(name) BQT_LOOKUP(name)
+#include "exports.def"
+#undef BQT_API
         BQT_LOOKUP(ui_snapshot)
         BQT_LOOKUP(ui_restore)
         BQT_LOOKUP(ui_abi)
@@ -97,9 +69,9 @@ public:
             qWarning("ABI check trapped: %s", message ? message : "unknown");
             return false;
         }
-        if (version != 8)
-            qWarning("Expected UI ABI 8, got %d", version);
-        return version == 8;
+        if (version != 9)
+            qWarning("Expected UI ABI 9, got %d", version);
+        return version == 9;
     }
 };
 

@@ -1,7 +1,9 @@
 #pragma once
+#include "desktop.hpp"
 #include <memory>
 #include <cmath>
 #include <vector>
+#include <QtGui/QStyleHints>
 #include <QtCore/QSize>
 #include <QtCore/QString>
 #include <QtQuick/QQuickWindow>
@@ -12,23 +14,9 @@ using AppApi = ReloadModule;
 #else
 // Directly linked in the packaged app. No file watcher or dlopen path is shipped.
 struct AppApi {
-    decltype(&::ui_incremental) ui_incremental = ::ui_incremental;
-    decltype(&::ui_dial_patch) ui_dial_patch = ::ui_dial_patch;
-    decltype(&::ui_patch_kind) ui_patch_kind = ::ui_patch_kind;
-    decltype(&::ui_paint_only) ui_paint_only = ::ui_paint_only;
-    decltype(&::ui_toggle_patch) ui_toggle_patch = ::ui_toggle_patch;
-    decltype(&::ui_step_patch) ui_step_patch = ::ui_step_patch;
-    decltype(&::ui_layers) ui_layers = ::ui_layers;
-    decltype(&::ui_work) ui_work = ::ui_work;
-    decltype(&::ui_scope) ui_scope = ::ui_scope;
-    decltype(&::ui_time) ui_time = ::ui_time;
-    decltype(&::ui_animating) ui_animating = ::ui_animating;
-    decltype(&::ui_open) ui_open = ::ui_open;
-    decltype(&::ui_close) ui_close = ::ui_close;
-    decltype(&::ui_input) ui_input = ::ui_input;
-    decltype(&::ui_frame) ui_frame = ::ui_frame;
-    decltype(&::ui_title) ui_title = ::ui_title;
-    decltype(&::ui_config) ui_config = ::ui_config;
+#define BQT_API(name) decltype(&::name) name = ::name;
+#include "exports.def"
+#undef BQT_API
     decltype(&::blood_last_trap_code) blood_last_trap_code = ::blood_last_trap_code;
     decltype(&::blood_last_trap_msg) blood_last_trap_msg = ::blood_last_trap_msg;
 };
@@ -42,9 +30,18 @@ struct Frame {
     // Reject malformed display lists before retiring the current generation.
     bool valid() const {
         bool path=false;
+        int end[65]={count},depth=0;
         for(int i=0;i<count;++i) {
             const auto& v=ops[i];
-            if(v.kind<1 || v.kind>9 || ((v.kind==8 || v.kind==9)!=path)) return false;
+            while(depth && end[depth]==i) {
+                if(path) return false;
+                --depth;
+            }
+            if(v.kind==10) {
+                if(depth==64 || v.length<0 || v.length>end[depth]-i-1 || v.w<0 || v.h<0) return false;
+                end[++depth]=i+1+v.length;
+            }
+            if(v.kind<1 || v.kind>10 || ((v.kind==8 || v.kind==9)!=path)) return false;
             for(double value:{v.x,v.y,v.w,v.h,v.a,v.b,v.c,v.d})
                 if(!std::isfinite(value)) return false;
             if(v.kind==5 && (v.offset<0 || v.length<0 || size_t(v.offset)+v.length>text.size())) return false;
@@ -91,6 +88,8 @@ struct Instance {
         initial={dims[0],dims[1]}; minimum={dims[2],dims[3]};
         id=api.ui_open();
         if(!ok() || !id) return false;
+        const int configured=api.ui_desktop(id,6,0,0,QGuiApplication::styleHints()->startDragDistance());
+        if(!ok() || configured!=1) return false;
         const int result=api.ui_incremental(id,!qEnvironmentVariableIsSet("BQT_FULL_LAYOUT"));
         return ok() && result==1;
     }
@@ -130,4 +129,42 @@ struct Instance {
         return ok() && accepted==1;
     }
 #endif
+};
+
+// Reuse bounded scratch storage across frames. Qt owns all copied strings,
+// including when a development module is about to be unloaded.
+class SemanticSnapshot {
+    std::vector<bqt_Access> rows=std::vector<bqt_Access>(32);
+    std::vector<uint8_t> bytes=std::vector<uint8_t>(8192);
+public:
+    QVector<DesktopControl> items;
+    bool read(Instance& app) {
+        int count;
+        for(;;) {
+            count=app.api.ui_describe(app.id,rows.data(),rows.size(),bytes.data(),bytes.size());
+            if(!app.ok()) return false;
+            if(count!=-2) break;
+            if(rows.size()>=65536) return false;
+            rows.resize(2*rows.size());
+            bytes.resize(2*bytes.size());
+        }
+        if(count<0 || size_t(count)>rows.size()) return false;
+        items.clear();
+        items.reserve(count);
+        for(int i=0;i<count;++i) {
+            const auto& r=rows[i];
+            if(!(r.unit_step>0) || !std::isfinite(r.unit_step) || !std::isfinite(r.high*r.unit_step) ||
+               !std::isfinite(r.low*r.unit_step) || !std::isfinite(r.value*r.unit_step) ||
+               !r.id || r.role<1 || r.role>12 || r.flags<0 || r.flags>63 ||
+               r.offset<0 || r.name_len<0 || r.text_len<0 || r.hint_len<0 ||
+               size_t(r.offset)+r.name_len+r.text_len+r.hint_len>bytes.size() ||
+               !std::isfinite(r.x) || !std::isfinite(r.y) || !std::isfinite(r.w) || !std::isfinite(r.h)) return false;
+            const auto *p=reinterpret_cast<const char*>(bytes.data()+r.offset);
+            items.push_back({{r.id,r.role,r.part},{r.x,r.y,r.w,r.h},
+                QString::fromUtf8(p,r.name_len),QString::fromUtf8(p+r.name_len,r.text_len),
+                QString::fromUtf8(p+r.name_len+r.text_len,r.hint_len),r.value,r.low,r.high,
+                bool(r.flags&1),bool(r.flags&2),bool(r.flags&4),bool(r.flags&8),bool(r.flags&16),bool(r.flags&32),r.unit_step});
+        }
+        return true;
+    }
 };

@@ -20,12 +20,19 @@ compile_version() {
     mkdir -p "$dir" "$stage/app"
     cp -R "$src/framework" "$stage/"
     cp "$src/cabin/"*.blood "$stage/app/"
-    sed '1s/namespace app/namespace cabin/' "$src/host/entry.blood" > "$stage/app/entry.blood"
+    local symbols
+    if [[ "$version" == 9 ]]; then
+        source tools/adapter.sh
+        stage_adapter "$src" cabin "$stage/app"
+    else
+        sed '1s/namespace app/namespace cabin/' "$src/host/entry.blood" > "$stage/app/entry.blood"
+        symbols='"ui_config","ui_title","ui_open","ui_close","ui_frame","ui_input"'$extra
+    fi
     printf '%s\n' 'Workspace { members: ["framework", "app"] }' > "$stage/workspace.blood"
     cat > "$stage/app/package.blood" <<MANIFEST
 Package {
     name: "cabin", caps: [], deps: [Dep { name: "bqt" }],
-    ffi: Ffi { symbols: ["ui_config","ui_title","ui_open","ui_close","ui_frame","ui_input"$extra] }
+    ffi: Ffi { symbols: [$symbols] }
 }
 MANIFEST
     (cd "$stage"; BLOOD_DB="$stage-db" blood build cabin --release --emit staticlib --emit-header "$dir/app.h" -o "$dir/app.a")

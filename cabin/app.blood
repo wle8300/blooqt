@@ -41,7 +41,7 @@ priv fn update(mut s: State, e: bqt.Event<Action>) {
 priv fn temperature(move name: str, n: i32, change: Action, color: u32, key: i32) -> bqt.Node<Action> {
     bqt.dial<Action>(
         label: name, number: "${n / 2}.${(n % 2) * 5}", unit: "°C",
-        range: .{ value: n, low: LOW, high: HIGH }, action: change, accent: color,
+        range: .{ value: n, low: LOW, high: HIGH, unit_step: 0.5 }, action: change, accent: color,
         layout: .{transition: .{key, duration_ms: 180, easing: .EaseOut}},
     )
 }
@@ -63,8 +63,10 @@ priv fn view(s: State) -> bqt.Node<Action> {
         bqt.text<Action>("Fan speed", .{size: 21.0}, basis: 99.0),
         bqt.text<Action>(if s.fan == 0 { "Off" } else { "${s.fan}" },
                          .{size: 21.0, weight: 600.0, ink: ICE}, basis: 117.0),
-        bqt.steps<Action>(.{value: s.fan, high: LEVELS}, .Fan, ICE,
-                          transition: .{key: 4, duration_ms: 150, easing: .EaseOut}),
+        bqt.control<Action>(
+            bqt.steps<Action>(.{value: s.fan, high: LEVELS}, .Fan, ICE,
+                              transition: .{key: 4, duration_ms: 150, easing: .EaseOut}),
+            4, "Fan speed", true),
     ], basis: 112.0, inset_x: 52.0, gap: 12.0, background: 0xff151e27)
     bqt.column<Action>([
         bqt.retain<Action>(move header, 1, if s.synced { 1 } else { 0 }),

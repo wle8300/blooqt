@@ -57,7 +57,8 @@ for part in framework app; do
     done
     cp "$source"/*.blood "$stage/$part/"
 done
-sed "1s/namespace app/namespace $target/" "$root/host/entry.blood" > "$stage/app/entry.blood"
+source tools/adapter.sh
+stage_adapter "$root" "$target" "$stage/app"
 extra=''
 if [[ "$dev" == 1 ]]; then
     sed "1s/namespace app/namespace $target/" "$root/host/state.blood" > "$stage/app/dev_state.blood"
@@ -66,7 +67,7 @@ fi
 cat > "$stage/app/package.blood" <<MANIFEST
 Package {
     name: "$target", caps: [], deps: [Dep { name: "bqt" }],
-    ffi: Ffi { symbols: ["ui_config","ui_title","ui_open","ui_close","ui_frame","ui_input","ui_time","ui_animating","ui_work","ui_incremental","ui_scope","ui_layers","ui_step_patch","ui_dial_patch","ui_patch_kind","ui_paint_only","ui_toggle_patch"$extra] }
+    ffi: Ffi { symbols: [$symbols$extra] }
 }
 MANIFEST
 (

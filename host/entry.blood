@@ -188,3 +188,49 @@ pub fn ui_toggle_patch(id: u64, mut indices: [u32], mut records: [bqt.Op]) -> i3
     }
     changes.len().to_i32()
 }
+
+@export("ui_describe")
+pub fn ui_describe(id: u64, mut rows: [bqt.Access], mut strings: [u8]) -> i32 {
+    let result = std.hot.try_with_box<Runtime,bqt.AccessFrame>(id) { s => bqt.describe(s.input) }
+    let .Some(frame) = move result else { return -1 }
+    if frame.rows.len() > rows.len() || frame.strings.len() > strings.len() { return -2 }
+    for i in 0..frame.rows.len() { rows[i] = frame.rows[i].clone() }
+    let bytes: [u8] = frame.strings
+    for i in 0..bytes.len() { strings[i] = bytes[i] }
+    frame.rows.len().to_i32()
+}
+
+@export("ui_action")
+pub fn ui_action(id: u64, control: i32, role: i32, part: i32, kind: i32, value: i32) -> i32 {
+    std.hot.try_with_box_mut<Runtime,i32>(id) { mut s =>
+        let result = bqt.perform(mut s.input,control,role,part,kind,value)
+        if result.event is .Some(event) {
+            update(mut s.model,event)
+            s.dirty = true
+        }
+        result.status
+    } ?? -1
+}
+
+@export("ui_desktop")
+pub fn ui_desktop(id: u64, kind: i32, x: f64, y: f64, delta: f64) -> i32 {
+    std.hot.try_with_box_mut<Runtime,i32>(id) { mut s =>
+        if kind == 6 { bqt.drag_distance(mut s.input,delta); return 1 }
+        let handled = if kind == 5 { bqt.scroll_by(mut s.input,x,y,delta) }
+                      else { bqt.command(mut s.input,kind,x,y) }
+        if handled { 1 } else { 0 }
+    } ?? -1
+}
+
+@export("ui_text")
+pub fn ui_text(id: u64, control: i32, source: [u8]) -> i32 {
+    if source.len() > 4096 { return 0 }
+    let .Ok(text) = try std.text.from_utf8_slice(source) else { return 0 }
+    if text.contains("\n") || text.contains("\r") || text.contains(std.text.from_scalar(0)) { return 0 }
+    std.hot.try_with_box_mut<Runtime,i32>(id) { mut s =>
+        let .Some(action) = bqt.field_action(s.input,control) else { return 0 }
+        update_text(mut s.model,action,text)
+        s.dirty = true
+        1
+    } ?? -1
+}

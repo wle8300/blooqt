@@ -1,0 +1,200 @@
+namespace bqt
+
+// A 120-point viewport, two full rows and a sliver of the third.
+priv fn list_row(id: i32) -> Node<i32> {
+    let item = button<i32>("R${id}",id,0xffabcdef,.{})
+    let row = control<i32>(move item,id,"Row ${id}",true)
+    context<i32>(selected<i32>(move row,id == 1),"Reset ${id}",100+id)
+}
+
+priv fn list_frame(mut ui: Input<i32>, ids: Vec<i32>) -> Frame {
+    let rows: Vec<Node<i32>> = []
+    for id in ids { rows.push(list_row(id)) }
+    let list = scroll<i32>(move rows,90,50.0,gap: 4.0,inset_x: 10.0,inset_y: 20.0)
+    render(mut ui,move list,.{title: "",logical: true},320.0,160.0)
+}
+
+test "fractional scrolling clips paint, input and accessible bounds together" {
+    let ui = input<i32>()
+    let ids: Vec<i32> = [1,2,3,4,5]
+    let top = list_frame(mut ui,ids)
+    assert top.text == "R1R2R3" && top.ops[0].kind == 10
+    assert top.ops[0].x == 10.0 && top.ops[0].y == 20.0 && top.ops[0].h == 120.0
+    let a = describe(ui)
+    assert a.rows.len() == 6 && a.rows[2].h == 12.0
+    assert (a.rows[0].flags & 8) != 0 && (a.rows[3].flags & 16) != 0
+    assert a.rows[5].role == 12 && a.rows[5].high == 146
+    assert !scroll_by(mut ui,9.0,80.0,12.0) && !scroll_by(mut ui,50.0,40.0,std.f64.INFINITY)
+    assert !scroll_by(mut ui,50.0,40.0,-1.0)
+    assert scroll_by(mut ui,50.0,40.0,0.75)
+    assert scroll_by(mut ui,50.0,40.0,12.5)
+    let _ = list_frame(mut ui,ids)
+    let b = describe(ui)
+    assert b.rows[0].y == 20.0 && b.rows[0].h == 36.75
+    assert b.rows[1].y == 60.75 && b.rows[2].h == 25.25
+    for y in [19.0f64,140.0] {
+        let _ = route(mut ui,1,50.0,y)
+        assert route(mut ui,3,50.0,y).event.is_none()
+    }
+    let _ = route(mut ui,1,50.0,139.0)
+    assert sent(route(mut ui,3,50.0,139.0),3,1)
+    assert scroll_by(mut ui,50.0,40.0,1000.0)
+    let end = list_frame(mut ui,ids)
+    assert end.text == "R3R4R5" && describe(ui).rows[5].value == 146
+    assert !scroll_by(mut ui,50.0,40.0,1.0)
+    let _ = list_frame(mut ui,[5])
+    let filtered = describe(ui)
+    assert filtered.rows.len() == 1 && filtered.rows[0].id == 5 && filtered.rows[0].y == 20.0
+}
+
+test "tap tolerance, pan ownership, release-only movement and cancellation" {
+    let ui = input<i32>()
+    let ids: Vec<i32> = [1,2,3,4,5]
+    let _ = list_frame(mut ui,ids)
+    drag_distance(mut ui,10.0)
+    let _ = route(mut ui,1,50.0,99.0)
+    let _ = route(mut ui,2,50.0,90.0)
+    assert sent(route(mut ui,3,50.0,90.0),2,1)
+    let _ = route(mut ui,1,50.0,99.0)
+    assert !scroll_by(mut ui,50.0,99.0,2.0)
+    let _ = route(mut ui,2,50.0,89.0)
+    let _ = list_frame(mut ui,ids)
+    assert describe(ui).rows[5].value == 10
+    // The finger can return to its first row. A pan must never turn back into a tap.
+    assert route(mut ui,3,50.0,99.0).event.is_none()
+    let _ = list_frame(mut ui,ids)
+    assert describe(ui).rows[5].value == 0
+    let _ = route(mut ui,1,50.0,99.0)
+    assert route(mut ui,3,50.0,65.0).event.is_none()
+    let _ = list_frame(mut ui,ids)
+    assert describe(ui).rows[5].value == 34
+    let _ = route(mut ui,1,50.0,99.0)
+    let _ = route(mut ui,4,0.0,0.0)
+    assert route(mut ui,3,50.0,99.0).event.is_none()
+    assert scroll_by(mut ui,50.0,99.0,2.0)
+}
+
+test "a slider owns its drag through another row and beyond the scroll clip" {
+    let ui = input<i32>()
+    let volume = control<i32>(slider<i32>(.{value: 12,high: 100},7,0xffabcdef,.{}),7,"Level",true)
+    let list = scroll<i32>([move volume,list_row(2),list_row(3)],90,50.0,.{})
+    let _ = render_view(mut ui,list,.{title: "",logical: true},246.0,100.0)
+    assert sent(route(mut ui,1,112.0,20.0),7,50)
+    assert sent(route(mut ui,2,212.0,80.0),7,100)
+    assert sent(route(mut ui,2,-20.0,-80.0),7,0)
+    assert route(mut ui,3,30.0,80.0).event.is_none()
+    let _ = render_view(mut ui,list,.{title: "",logical: true},246.0,100.0)
+    assert describe(ui).rows[3].value == 0
+}
+
+test "Tab reveals each full row, skips the scrollbar and wraps in both directions" {
+    let ui = input<i32>()
+    let ids: Vec<i32> = [1,2,3,4,5]
+    let _ = list_frame(mut ui,ids)
+    for i in 0..5 {
+        assert route(mut ui,7,0.0,0.0).status == 1
+        let _ = list_frame(mut ui,ids)
+        assert control_info(ui,i.to_i32()) is .Some(row) && row.focus_visible && row.box.h == 50.0
+    }
+    assert describe(ui).rows[5].value == 146
+    let _ = route(mut ui,7,0.0,0.0)
+    let _ = list_frame(mut ui,ids)
+    assert sent(route(mut ui,9,0.0,0.0),1,1) && describe(ui).rows[5].value == 0
+    let _ = route(mut ui,8,0.0,0.0)
+    let _ = list_frame(mut ui,ids)
+    assert sent(route(mut ui,9,0.0,0.0),5,1) && describe(ui).rows[5].value == 146
+}
+
+test "context menu follows its owner through reflow, then cancels if that owner goes away" {
+    let ui = input<i32>()
+    let _ = list_frame(mut ui,[1,2,3])
+    let _ = route(mut ui,7,0.0,0.0)
+    assert command(mut ui,1,40.0,90.0)
+    let _ = list_frame(mut ui,[1,2,3])
+    let menu = describe(ui)
+    assert menu.rows.len() == 1 && menu.rows[0].role == 11 && menu.strings == "Reset 2"
+    assert !scroll_by(mut ui,50.0,40.0,10.0) && perform(mut ui,1,1,0,2,0).status == 0
+    let _ = list_frame(mut ui,[2,1,3])
+    let moved = describe(ui)
+    assert moved.rows[0].y != menu.rows[0].y && moved.rows[0].id == 2
+    assert command(mut ui,3,0.0,0.0)
+    let _ = list_frame(mut ui,[2,1,3])
+    assert control_info(ui,1) is .Some(first) && first.focused
+    assert command(mut ui,2,0.0,0.0)
+    let _ = list_frame(mut ui,[2,3])
+    assert describe(ui).rows.len() == 2 && route(mut ui,9,0.0,0.0).event.is_none()
+    assert perform(mut ui,1,11,0,2,0).status == 0
+}
+
+test "accessible actions reveal, adjust and activate live controls by role and identity" {
+    let ui = input<i32>()
+    let ids: Vec<i32> = [1,2,3,4,5]
+    let _ = list_frame(mut ui,ids)
+    assert perform(mut ui,5,1,0,1,0).status == 1
+    let _ = list_frame(mut ui,ids)
+    assert control_info(ui,4) is .Some(last) && last.focused && last.box.h == 50.0
+    assert sent(perform(mut ui,5,1,0,2,0),5,1)
+    assert perform(mut ui,5,1,0,6,0).status == 1
+    let _ = list_frame(mut ui,ids)
+    assert sent(perform(mut ui,5,11,0,2,0),105,1)
+    let _ = list_frame(mut ui,ids)
+    assert perform(mut ui,90,12,0,5,35).status == 1
+    let _ = list_frame(mut ui,ids)
+    assert describe(ui).rows[5].value == 35
+    let _ = list_frame(mut ui,[1])
+    assert perform(mut ui,5,1,0,2,0).status == 0 && perform(mut ui,90,12,0,5,10).status == 0
+
+    let level = control<i32>(slider<i32>(.{value: 42,high: 100},7,0xffabcdef,.{}),7,"Level",true)
+    let _ = frame_at(mut ui,move level,0.0,false)
+    assert perform(mut ui,7,4,1,3,0).status == 0 && perform(mut ui,7,1,0,2,0).status == 0
+    assert sent(perform(mut ui,7,4,0,3,0),7,43)
+    assert sent(perform(mut ui,7,4,0,4,0),7,41)
+    assert sent(perform(mut ui,7,4,0,5,120),7,100)
+    let _ = frame_at(mut ui,named_button(7,false),1.0,false)
+    assert perform(mut ui,7,1,0,2,0).status == 0
+}
+
+test "only the focused search can accept a text action, with UTF-8 byte lengths" {
+    let ui = input<i32>()
+    let field = control<i32>(search<i32>("é","検索",8,.{}),8,"Find",true)
+    let _ = frame_at(mut ui,row<i32>([move field,list_row(2)],.{}),0.0,false)
+    let info = describe(ui)
+    assert info.rows[0].role == 10 && info.rows[0].name_len == 4 && info.rows[0].text_len == 2
+    assert info.rows[0].hint_len == 6 && info.rows[1].offset == 12
+    assert field_action(ui,8).is_none() && command(mut ui,4,0.0,0.0)
+    assert field_action(ui,8) is .Some(id) && id == 8 && field_action(ui,9).is_none()
+    assert route(mut ui,9,0.0,0.0).event.is_none()
+    assert command(mut ui,1,300.0,40.0) && field_action(ui,8).is_none()
+    assert command(mut ui,3,0.0,0.0) && field_action(ui,8).is_some()
+    let _ = route(mut ui,7,0.0,0.0)
+    assert field_action(ui,8).is_none()
+}
+
+test "accessible scrollbar focus routes arrows and endpoints without activating a row" {
+    let ui = input<i32>()
+    let ids: Vec<i32> = [1,2,3,4,5]
+    let _ = list_frame(mut ui,ids)
+    assert perform(mut ui,90,12,0,1,0).status == 1
+    assert route(mut ui,11,0.0,0.0).event.is_none()
+    let _ = list_frame(mut ui,ids)
+    assert describe(ui).rows[5].value == 1
+    assert route(mut ui,18,0.0,0.0).event.is_none()
+    let _ = list_frame(mut ui,ids)
+    assert describe(ui).rows[5].value == 146
+    assert route(mut ui,17,0.0,0.0).event.is_none()
+    let _ = list_frame(mut ui,ids)
+    assert describe(ui).rows[5].value == 0
+}
+
+test "shrinking a viewport preserves a visible keyboard row without fighting the wheel" {
+    let ui = input<i32>()
+    let rows = scroll<i32>([list_row(1),list_row(2),list_row(3),list_row(4)],90,50.0,.{})
+    let cfg = Window {title: "",logical: true}
+    let _ = render_view(mut ui,rows,cfg,320.0,180.0)
+    assert perform(mut ui,3,1,0,1,0).status == 1
+    let _ = render_view(mut ui,rows,cfg,320.0,100.0)
+    assert control_info(ui,2) is .Some(row) && row.focused && row.box.h == 50.0
+    assert scroll_by(mut ui,14.0,30.0,-50.0)
+    let _ = render_view(mut ui,rows,cfg,320.0,100.0)
+    assert control_info(ui,2) is .Some(hidden) && hidden.box.h == 0.0
+}

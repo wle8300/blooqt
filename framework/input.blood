@@ -8,6 +8,13 @@ priv struct Hit<M: Copy> {
     padding: f64 = 0.0
     identity: Target = Target {}
     name: str = ""
+    selected: bool = false
+    viewport: i32 = 0
+    clip: Rect = Rect {x: 0.0,y: 0.0,w: 0.0,h: 0.0}
+    secondary: Option<M> = .None
+    menu_title: str = ""
+    text: str = ""
+    placeholder: str = ""
 }
 
 @derive(Copy, Eq)
@@ -21,6 +28,7 @@ priv struct Cursors {
 pub struct Input<M: Copy> {
     priv controls: Vec<Hit<M>>
     priv panes: Vec<Pane<M>>
+    priv desktop: Desktop
     priv cursors: Cursors
     priv timeline: Timeline
     priv scene: Retained<M>
@@ -28,7 +36,7 @@ pub struct Input<M: Copy> {
 }
 
 pub fn input<M: Copy>() -> Input<M> {
-    Input { controls: [], panes: [], cursors: Cursors {}, timeline: timeline(),
+    Input { desktop: Desktop {views: []}, controls: [], panes: [], cursors: Cursors {}, timeline: timeline(),
             scene: retained<M>(), faces: Faces {entries: []} }
 }
 
@@ -57,7 +65,7 @@ priv fn pick<M: Copy>(items: Vec<Hit<M>>, x: f64, y: f64) -> i32 {
     for i in 0..items.len() {
         let id = items.len() - 1 - i
         let h = items[id]
-        if !h.enabled || !contains(h.box, x, y) { continue }
+        if !h.enabled || !contains(visible_box(h), x, y) { continue }
         if h.mode is .Drag && angle_value(h.box, h.range, x, y, true).is_none() { continue }
         return id.to_i32()
     }
@@ -100,9 +108,10 @@ priv fn keyboard<M: Copy>(mut state: Input<M>, kind: i32) -> Response<M> {
         for _ in 0..count {
             if kind == 7 { index = (index + 1) % count }
             else { index = if index <= 0 { count - 1 } else { index - 1 } }
-            if state.controls[index.to_u64()].enabled {
+            if state.controls[index.to_u64()].enabled && !(state.controls[index.to_u64()].identity.role is .ScrollBar) {
                 state.cursors.focus = state.controls[index.to_u64()].identity
                 state.cursors.keyboard = true
+                reveal_focus(mut state)
                 return reply<M>(.None,1)
             }
         }
@@ -110,6 +119,16 @@ priv fn keyboard<M: Copy>(mut state: Input<M>, kind: i32) -> Response<M> {
     }
     if index < 0 { return reply<M>(.None,0) }
     let h = state.controls[index.to_u64()]
+    if h.identity.role is .Search { return reply<M>(.None,0) }
+    // Assistive clients can focus a scrollbar even though Tab skips it.
+    // Its range changes the viewport, never the row used for registration.
+    if h.identity.role is .ScrollBar {
+        let key = h.identity.id
+        let delta = match kind {
+            10 => -1.0, 11 => 1.0, 17 => -std.f64.INFINITY, 18 => std.f64.INFINITY, _ => 0.0
+        }
+        return reply<M>(.None,if shift(mut state.desktop,key,delta) { 1 } else { 0 })
+    }
     if h.mode is .Drag | .Slide {
         if kind == 9 { return reply<M>(.None,0) }
         let reveal = !state.cursors.keyboard
@@ -142,7 +161,9 @@ priv fn keyboard<M: Copy>(mut state: Input<M>, kind: i32) -> Response<M> {
             return reply<M>(.None,0)
         }
         state.cursors.focus = other.identity
-        return send(other,target,1)
+        let action = other.action
+        reveal_focus(mut state)
+        return reply<M>(.Some(Event {action,value: target}),1)
     }
     if kind != 9 { return reply<M>(.None,0) }
     state.cursors.keyboard = true
@@ -158,6 +179,17 @@ pub fn route<M: Copy>(mut state: Input<M>, kind: i32, x: f64, y: f64) -> Respons
     if ((kind <= 6 && kind != 4) || (kind >= 14 && kind <= 16)) &&
        (!std.f64.is_finite(x) || !std.f64.is_finite(y)) { return reply<M>(.None,0) }
     if kind == 16 { return page(mut state,kind,x,y) }
+    state.timeline.patch = .Idle
+    if state.desktop.owner.id != 0 { return menu_input(mut state,kind,x,y) }
+    if kind == 12 || kind == 13 {
+        if scroll_page(mut state,kind == 13) { return reply<M>(.None,1) }
+    }
+    if kind == 4 { state.desktop.drag = Pan {} }
+    if kind <= 3 && pan_input(mut state,kind,x,y) { return reply<M>(.None,1) }
+    basic_input(mut state,kind,x,y)
+}
+
+priv fn basic_input<M: Copy>(mut state: Input<M>, kind: i32, x: f64, y: f64) -> Response<M> {
     state.timeline.patch = .Idle
     let cursor = state.cursors
     if kind == 4 {
@@ -191,7 +223,7 @@ pub fn route<M: Copy>(mut state: Input<M>, kind: i32, x: f64, y: f64) -> Respons
     if kind == 3 {
         state.cursors.pressed = Target {}
         state.cursors.hover = at
-        if at == cursor.pressed && !(h.mode is .Drag | .Slide) { return send(h,h.target,1) }
+        if at == cursor.pressed && !(h.identity.role is .Search) && !(h.mode is .Drag | .Slide) { return send(h,h.target,1) }
         return reply<M>(.None,1)
     }
     if kind == 2 {

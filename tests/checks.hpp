@@ -14,6 +14,7 @@ static void require(bool condition, const char *description) {
 }
 
 #include "tiles.hpp"
+#include "clip.hpp"
 #include "retained.hpp"
 #include "mesh_checks.hpp"
 #include "direct_checks.hpp"
@@ -195,6 +196,8 @@ struct FrameProbe {
 
 #include "native_focus.hpp"
 #include "preferences.hpp"
+#include "editor.hpp"
+#include "accessibility.hpp"
 
 static void exerciseCabin(QQuickWindow& win, Canvas& canvas, const QSize size) {
     testResize(win,size);
@@ -418,6 +421,7 @@ static int runTests(QQuickWindow& win, Canvas& canvas, const QStringList& args) 
     if(qEnvironmentVariableIsSet("BQT_REQUIRE_METAL"))
         require(canvas.stats().native && canvas.stats().vertexBytes>0 &&
                 canvas.stats().labels>0 && !canvas.stats().bytes,"native scene graph, no raster tiles");
+    checkControlTree(canvas,args[1]);
     if (args[1]=="cabin") {
         if(auto path=qEnvironmentVariable("BQT_PREVIEW_DIR"); !path.isEmpty()){
             FrameProbe::preview(win,canvas,path);
@@ -448,11 +452,22 @@ static int runTests(QQuickWindow& win, Canvas& canvas, const QStringList& args) 
         exerciseCabin(win,canvas,QSize(1000,620));
         exerciseCabin(win,canvas,QSize(680,420));
         exerciseCabin(win,canvas,QSize(1600,992));
+        auto *root=QAccessible::queryAccessibleInterface(&canvas);
+        for(int i=0;i<root->childCount();++i) {
+            auto *item=root->child(i);
+            if(item->role()!=QAccessible::Dial || item->text(QAccessible::Name)!="Driver") continue;
+            item->valueInterface()->setCurrentValue(19.5);
+            require(FrameProbe::labels(canvas)[3]=="19.5" && item->text(QAccessible::Value)=="19.5 °C",
+                    "assistive temperature change converts to half-degree ticks");
+        }
     } else if(args[1]=="gallery") {
         exerciseGallery(win,canvas,{1080,660});
         exerciseGallery(win,canvas,{756,462});
     } else if(args[1]=="preferences") {
+        testClips(win);
+        testEditor(win);
         exercisePreferences(win,canvas);
+        exerciseAccessibility(win,canvas);
     } else if(args[1]=="counter") {
         for (int i=1;i<=3;++i) {
             QTest::mouseClick(&win,Qt::LeftButton,Qt::NoModifier,{320,250});
@@ -473,7 +488,23 @@ static int runTests(QQuickWindow& win, Canvas& canvas, const QStringList& args) 
     Op op{};
     uint8_t byte = 99;
     require(checked(ui_frame(id,1000,620,&op,1,&byte,1)) == -2 && op.kind==0 && byte==99, "short buffer");
+    bqt_Access row{};
+    require(checked(ui_describe(id,&row,1,&byte,1))==-2 && !row.id && byte==99,
+            "short semantic buffers are not partially written");
+    if(args[1]=="preferences") {
+        const uint8_t letter='a', bad[]={0xc0,0xaf}, newline='\n', nul=0;
+        require(!checked(ui_text(id,1,&letter,1)) && checked(ui_desktop(id,4,0,0,0))==1,
+                "only a focused field can be edited");
+        require(!checked(ui_text(id,2,&letter,1)) && !checked(ui_text(id,1,bad,sizeof bad)) &&
+                !checked(ui_text(id,1,&newline,1)) && !checked(ui_text(id,1,&nul,1)),
+                "wrong field, invalid UTF-8 and line breaks rejected");
+        std::vector<uint8_t> large(4097,'a');
+        require(!checked(ui_text(id,1,large.data(),large.size())) && checked(ui_text(id,1,&letter,1))==1,
+                "oversized edit rejected without losing the next valid edit");
+    }
     require(checked(ui_close(id)), "release handle");
+    require(checked(ui_describe(id,&row,1,&byte,1))==-1 && checked(ui_action(id,1,1,0,1,0))==-1,
+            "stale accessibility handles rejected");
     require(!checked(ui_close(id)), "stale handle");
     qInfo() << args[1] << "passed";
     return 0;
