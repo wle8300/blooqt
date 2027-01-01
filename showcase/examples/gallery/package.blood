@@ -1,0 +1,5 @@
+Package {
+    name: "gallery"
+    deps: [Dep { name: "bqt" }]
+    caps: []
+}

@@ -1,0 +1,162 @@
+namespace bqt
+
+priv fn inner_box(box: Rect, style: Layout, scale: f64) -> Rect {
+    let dx = std.num.clamp(style.inset_x*scale, 0.0, box.w/2.0)
+    let dy = std.num.clamp(style.inset_y*scale, 0.0, box.h/2.0)
+    rect(box.x+dx, box.y+dy, box.w-2.0*dx, box.h-2.0*dy)
+}
+
+// The parent owns the main axis. Space left after fixed children, gaps and
+// padding is shared by weight. Oversubscribed fixed children shrink together.
+priv fn arrange<M: Copy + std.Storable>(mut g: Graphics, mut ui: Input<M>, children: Vec<Node<M>>, style: Layout, box: Rect,
+                          scale: f64, horizontal: bool) {
+    let n = children.len()
+    if n == 0 { return }
+    let r = inner_box(box, style, scale)
+    let span = if horizontal { r.w } else { r.h }
+    let gap = std.f64.min(std.f64.max(0.0, style.gap*scale), span/n.to_f64())
+    let room = span - (n-1).to_f64()*gap
+    let fixed = 0.0
+    let weight = 0.0
+    for child in children {
+        if child.style.basis > 0.0 { fixed += child.style.basis * scale }
+        else { weight += std.f64.max(0.0,child.style.weight) }
+    }
+    let ratio = if fixed > room { room / fixed } else { 1.0 }
+    let unit = if weight > 0.0 { std.f64.max(0.0,room-fixed)/weight } else { 0.0 }
+    let offset = 0.0
+    for child in children {
+        let main = if child.style.basis > 0.0 { child.style.basis*scale*ratio }
+                   else { std.f64.max(0.0,child.style.weight)*unit }
+        let slot = if horizontal { rect(r.x+offset,r.y,main,r.h) }
+                   else { rect(r.x,r.y+offset,r.w,main) }
+        draw(mut g, mut ui, child, slot, scale)
+        offset += main + gap
+    }
+}
+
+priv fn draw<M: Copy + std.Storable>(mut g: Graphics, mut ui: Input<M>, node: Node<M>, box: Rect, scale: f64) {
+    if box.w <= 0.0 || box.h <= 0.0 { return }
+    if node.cache_key > 0 && !ui.scene.inside {
+        draw_region(mut g,mut ui,node,box,scale)
+    } else {
+        draw_fresh(mut g,mut ui,node,box,scale)
+    }
+}
+
+priv fn draw_fresh<M: Copy + std.Storable>(mut g: Graphics, mut ui: Input<M>, node: Node<M>, box: Rect, scale: f64) {
+    ui.scene.visited += 1
+    fill(mut g, box, node.style.background, std.f64.max(0.0, node.style.radius * scale))
+    let r = inner_box(box, node.style, scale)
+    match node.body {
+        .Column => arrange(mut g, mut ui, node.children, node.style, box, scale, false)
+        .Row => arrange(mut g, mut ui, node.children, node.style, box, scale, true)
+        .Space => {}
+        .Enter { motion } => {
+            let t = entrance(mut ui.timeline, motion)
+            let offset = scale * (1.0 - t)
+            let slot = rect(box.x + motion.from_x*offset, box.y + motion.from_y*offset, box.w, box.h)
+            let start = g.ops.len()
+            let first = ui.controls.len()
+            // An ancestor fade is applied after drawing children. Require a
+            // fresh scope until the subtree reaches its final opacity and slot.
+            let entering = ui.scene.entering
+            ui.scene.entering = entering || t < 1.0
+            for child in node.children {
+                draw(mut g, mut ui, child, slot, scale)
+            }
+            ui.scene.entering = entering
+            if motion.fade && t < 1.0 {
+                for i in start..g.ops.len() {
+                    let ink = g.ops[i].ink
+                    let alpha = std.f64.round((ink >> 24).to_f64() * t).to_u32()
+                    g.ops[i].ink = (ink & 0x00ffffff) | (alpha << 24)
+                }
+                if t == 0.0 {
+                    for i in first..ui.controls.len() { ui.controls[i].enabled = false }
+                }
+            }
+        }
+        .Label {text, font} => label(mut g, r, text, font, scale)
+        .Symbol {icon, color, size} => {
+            let side = std.f64.min(std.f64.min(r.w,r.h), size*scale)
+            paint_icon(mut g, centered(r,side,side), icon, color)
+        }
+        .Toggle {label, checked, action, accent} =>
+            paint_toggle(mut g, mut ui, r, scale, label, checked, action, accent, node.style.transition)
+        .Artboard {a,width,height,actions} => draw_art(mut g,mut ui,r,a,width,height,actions)
+        .Choice {title, detail, action, accent} => {
+            let light = register(mut ui, Hit {box: r, mode: .Activate, action,
+                range: Range {value: 0, high: 1}, target: 1, enabled: true})
+            let surface = tint(0xff191c24,accent,if light is .Pressed { 0.26 }
+                else if light is .Hover | .Focus { 0.15 } else { 0.04 })
+            if light is .Focus { fill(mut g,r,accent,16.0*scale) }
+            let d = if light is .Focus { 4.0*scale } else { 0.0 }
+            fill(mut g,centered(r,r.w-d,r.h-d),surface,15.0*scale)
+            let mid = r.y + r.h/2.0
+            let x = r.x+17.0*scale
+            let end = r.x+r.w-20.0*scale
+            let y = mid-12.0*scale
+            stroke(mut g,end-9.0*scale,y+4.0*scale,end,y-5.0*scale,1.7*scale,accent)
+            stroke(mut g,end-9.0*scale,y-5.0*scale,end,y-5.0*scale,1.7*scale,accent)
+            stroke(mut g,end,y+4.0*scale,end,y-5.0*scale,1.7*scale,accent)
+            label(mut g,rect(x,mid-26.0*scale,r.w-52.0*scale,28.0*scale),title,
+                  Font {size: 19.0, weight: 600.0},scale)
+            label(mut g,rect(x,mid+4.0*scale,r.w-28.0*scale,23.0*scale),detail,
+                  Font {size: 14.0, ink: 0xffbac1cf, weight: 400.0},scale)
+        }
+        .Pad {title, action, bg, ink, size} => {
+            let light = register(mut ui, Hit {box: r, mode: .Activate, action,
+                range: Range {value: 0, high: 1}, target: 1, enabled: true})
+            let arc = node.style.radius*scale
+            let face = if light is .Pressed { tint(bg,0xff000000,0.15) }
+                       else if light is .Hover { tint(bg,0xffffffff,0.12) } else { bg }
+            if light is .Focus {
+                fill(mut g, r, 0xff6ea8ff, arc)
+                fill(mut g, centered(r, r.w-5.0*scale, r.h-5.0*scale), face, std.f64.max(0.0,arc-2.5*scale))
+            } else { fill(mut g, r, face, arc) }
+            if title.len() > 0 { label(mut g, r, title, Font {size, ink, weight: 600.0, align: .Center}, scale) }
+        }
+        .Button {label, action, accent} =>
+            paint_button(mut g, mut ui, r, scale, label, action, accent)
+        .Steps {range, action, accent} =>
+            paint_steps(mut g, mut ui, r, scale, range, action, accent, node.style.transition)
+        .Dial {label, number, unit, range, action, accent} =>
+            paint_dial(mut g, mut ui, r, label, number, unit, range, action, accent, node.style.transition)
+        .Slider {range, action, accent} =>
+            paint_slider(mut g, mut ui, r, scale, range, action, accent, node.style.transition)
+        .Segments {labels, selected, action, accent} =>
+            paint_segments(mut g, mut ui, r, scale, labels, selected, action, accent)
+        .Checkbox {label, checked, action, accent} =>
+            paint_checkbox(mut g, mut ui, r, scale, label, checked, action, accent)
+        .Progress {range, accent} => {
+            let t = tween(mut ui.timeline, node.style.transition, fraction(range), false)
+            paint_progress(mut g, r, scale, t, accent)
+        }
+        .Badge {label, accent} => paint_badge(mut g, r, scale, label, accent)
+        .Sparkline {points, grid, accent} => paint_sparkline(mut g, r, scale, points, grid, accent)
+    }
+}
+
+/// An immutable display list. UTF-8 strings use offsets, never borrowed pointers.
+pub struct Frame { ops: Vec<Op>, text: str }
+
+/// Layout, input regions and drawing all come from the same tree.
+pub fn render<M: Copy + std.Storable>(mut ui: Input<M>, move root: Node<M>, config: Window, width: f64, height: f64) -> Frame {
+    render_view(mut ui,root,config,width,height)
+}
+
+/// Render the same declarative tree across animation and pointer updates.
+pub fn render_view<M: Copy + std.Storable>(mut ui: Input<M>, root: Node<M>, config: Window, width: f64, height: f64) -> Frame {
+    let scale = std.f64.min(width / config.width.to_f64(), height / config.height.to_f64())
+    ui.controls.clear()
+    begin_motion(mut ui.timeline)
+    prepare_scene(mut ui.scene, root)
+    let g = Graphics {ops: [], text: ""}
+    draw(mut g, mut ui, root, rect(0.0,0.0,width,height), scale)
+    if ui.scene.eligible {
+        ui.scene.slots.truncate(ui.scene.regions.len())
+    }
+    ui.scene.total = g.ops.len().to_i32()
+    Frame { ops: move g.ops, text: move g.text }
+}

@@ -1,0 +1,226 @@
+namespace showcase
+
+@derive(std.Json)
+priv struct PosterPlate {
+    seed: i32 = 17
+    count: i32 = 5
+    theme: i32 = 0
+    motif: i32 = 0
+    gutter: i32 = 0
+    mirror: bool = false
+    edits: Vec<i32> = []
+}
+
+@derive(std.Json)
+priv struct PosterState {
+    plate: PosterPlate = PosterPlate {}
+    pinned: PosterPlate = PosterPlate {}
+    before: PosterPlate = PosterPlate {}
+    history: i32 = 0
+    tool: i32 = 0
+    stored: bool = false
+}
+
+// Per-cell overrides use a stable 8-column address. Changing grid size hides
+// out-of-bounds marks without destroying the user's work.
+priv fn poster_index(p:PosterPlate,x:i32,y:i32) -> i32 {
+    let col=if p.mirror && x>=p.count/2 {p.count-1-x} else {x}
+    col+y*8
+}
+priv fn poster_update(mut s:PosterState,id:i32,value:i32) {
+    if id>=20 && id<=22 {s.tool=id-20; return}
+    if id==25 {s.pinned=s.plate.clone(); s.stored=true; return}
+    if id==26 && s.history!=0 {
+        let p=s.plate.clone()
+        s.plate=s.before.clone()
+        s.before=move p
+        s.history=3-s.history
+        return
+    }
+    let old=s.plate.clone()
+    match id {
+        1 | 5 => {
+            s.plate.seed=(s.plate.seed+(if id==1 {1} else {999}))%1000
+            s.plate.edits.clear()
+        }
+        2 => s.plate.count=std.num.clamp(value,3,8)
+        3 => s.plate.motif=std.num.clamp(value,0,3)
+        4 => s.plate.gutter=std.num.clamp(value,0,10)
+        23 => s.plate.mirror=!s.plate.mirror
+        24 => s.plate.edits.clear()
+        27 => {
+            if !s.stored {return}
+            s.plate=s.pinned.clone()
+        }
+        _ => {
+            if id>=10 && id<=13 {s.plate.theme=id-10}
+            else if id>=30 && id<=33 {s.plate.motif=id-30}
+            else if id>=100 && id<164 {
+                let i=(id-100).to_u64()
+                if s.plate.edits.is_empty() {for _ in 0..64 {s.plate.edits.push(0)}}
+                let v=s.plate.edits[i]
+                s.plate.edits[i]=match s.tool {
+                    0=>v-(v%6)+(v+1)%6
+                    1=>v-6*((v/6)%4)+6*((v/6+1)%4)
+                    _=>v%24+24*((v/24+1)%4)
+                }
+            } else {return}
+        }
+    }
+    s.before=move old
+    s.history=1
+}
+
+priv fn poster_color(theme:i32,slot:i32) -> u32 {
+    match theme {
+        1=>match slot {0=>0xfff0f5ea,1=>0xff1c52c9,2=>0xff69cecf,_=>0xff102452}
+        2=>match slot {0=>0xff21192f,1=>0xffff7a80,2=>0xffa38ffc,_=>0xfff5dabc}
+        3=>match slot {0=>0xffe9efd3,1=>0xff097463,2=>0xffb9d84d,_=>0xff112f33}
+        _=>match slot {0=>0xffffefd2,1=>0xffff5227,2=>0xffffbb22,_=>0xff192d30}
+    }
+}
+
+priv fn poster_arc(mut a:bqt.Art,x:f64,y:f64,r:f64,q:i32,ink:u32) {
+    let points:Vec<f64>=[x,y]
+    for j in 0..=16i32 {
+        let t=(q*16+j).to_f64()*0.098174770425
+        points.push(x+r*std.f64.cos(t))
+        points.push(y+r*std.f64.sin(t))
+    }
+    bqt.poly(mut a,move points,0.0,ink)
+}
+
+priv fn poster_tile(mut a:bqt.Art,p:PosterPlate,x:f64,y:f64,i:i32,j:i32,d:f64) {
+    let k=poster_index(p,i,j)
+    let n=((k%8)*307+j*613+p.seed*71+(k%8)*j*73)%8191
+    let hash=(n*n+329*n+79)%6151
+    let edit=if p.edits.is_empty() {0} else {p.edits[k.to_u64()]}
+    let base=(hash+edit/6)%4
+    let bg=poster_color(p.theme,base)
+    let fg=poster_color(p.theme,(base+1+hash/4%3)%4)
+    let alt=poster_color(p.theme,(base+1+(hash/4+1)%3)%4)
+    let motif=match p.motif {1=>hash/13%2,2=>2+hash/13%2,3=>4+hash/13%2,_=>hash/13%6}
+    let form=(motif+edit)%6
+    let rotate=(hash/31+edit/24)%4
+    let flip=p.mirror && i>=(p.count+1)/2
+    let q=if flip {(5-rotate)%4} else {rotate}
+    let u=if q==1 || q==2 {x+d} else {x}
+    let v=if q>=2 {y+d} else {y}
+    let ox=x+d*0.5
+    let oy=y+d*0.5
+    bqt.box(mut a,x,y,d,d,0.0,bg)
+    if form==0 {
+        bqt.dot(mut a,ox,oy,d*0.5,fg)
+        bqt.dot(mut a,ox+(u-ox)*0.22,oy+(v-oy)*0.22,d*0.25,alt)
+    } else if form==1 {
+        bqt.dot(mut a,ox,oy,d*0.5,fg)
+        bqt.dot(mut a,ox,oy,d*0.33,bg)
+        bqt.dot(mut a,ox+(u-ox)*0.18,oy+(v-oy)*0.18,d*0.17,fg)
+    } else if form==2 {
+        for z in 0..4i32 {
+            let pos=z.to_f64()*d/4.0
+            if rotate%2==0 {bqt.box(mut a,x+pos,y,d/8.0,d,0.0,fg)}
+            else {bqt.box(mut a,x,y+pos,d,d/8.0,0.0,fg)}
+        }
+    } else if form==3 {
+        bqt.poly(mut a,[u,v,2.0*ox-u,v,u,2.0*oy-v],0.0,fg)
+        bqt.poly(mut a,[u,v,ox,v,u,oy],0.0,alt)
+    } else {
+        poster_arc(mut a,u,v,d,q,fg)
+        if form==4 {
+            poster_arc(mut a,u,v,d*0.67,q,alt)
+            poster_arc(mut a,u,v,d*0.34,q,bg)
+        } else {
+            poster_arc(mut a,2.0*ox-u,2.0*oy-v,d*0.5,(q+2)%4,alt)
+        }
+    }
+    bqt.hotspot(mut a,x,y,d,d,100+k)
+}
+
+priv fn poster_view(s:PosterState) -> bqt.Node<Action> {
+    let a=bqt.art()
+    let p=s.plate.clone()
+    let ink:u32=0xfff9f5e9
+    let soft:u32=0xffbdb9b2
+    let bg:u32=0xff232322
+    let gray:u32=0xff3e3c39
+    let accent:u32=0xffffa06b
+    let paper=poster_color(p.theme,0)
+    let black=poster_color(p.theme,3)
+    let red=poster_color(p.theme,1)
+    let title=match p.theme {0=>"Solstice",1=>"Current",2=>"Nocturne",_=>"Canopy"}
+    bqt.box(mut a,0.0,0.0,1120.0,644.0,0.0,bg)
+    bqt.box(mut a,0.0,0.0,652.0,644.0,0.0,0xffcfcac0)
+    for i in 0..6i32 {
+        let d=i.to_f64()
+        bqt.box(mut a,80.0+d,26.0+2.0*d,496.0,542.0,1.0,0x0d24190d)
+    }
+    bqt.box(mut a,78.0,20.0,496.0,542.0,0.0,paper)
+    let gap=p.gutter.to_f64()
+    let side=(446.0-gap*(p.count-1).to_f64())/p.count.to_f64()
+    for j in 0..p.count {
+        for i in 0..p.count {poster_tile(mut a,p,103.0+i.to_f64()*(side+gap),44.0+j.to_f64()*(side+gap),i,j,side)}
+    }
+    bqt.box(mut a,103.0,505.0,446.0,1.0,0.0,black)
+    studio_type(mut a,102.0,507.0,202.0,49.0,title,27.0,730.0,black)
+    studio_end(mut a,277.0,509.0,223.0,43.0,"N° ${p.seed}    /    ${p.count*p.count} tiles",14.0,black)
+    bqt.dot(mut a,533.0,530.0,13.0,red)
+    for i in 0..3i32 {
+        let name=match i {0=>"Change form",1=>"Recolor",_=>"Rotate"}
+        studio_key(mut a,78.0+168.0*i.to_f64(),582.0,160.0,44.0,20+i,name,15.0,
+                   if i==s.tool {bg} else {0xffe8e4dc},if i==s.tool {ink} else {bg})
+    }
+    studio_type(mut a,682.0,19.0,283.0,48.0,"Arrangement",25.0,670.0,ink)
+    studio_end(mut a,920.0,19.0,170.0,48.0,"Seed ${p.seed}",17.0,accent)
+    studio_type(mut a,682.0,63.0,408.0,30.0,"Choose a tool below the print, then tap a tile.",16.0,500.0,soft)
+    studio_key(mut a,682.0,105.0,118.0,46.0,5,"Previous",16.0,gray,ink)
+    studio_key(mut a,810.0,105.0,280.0,46.0,1,"New arrangement",17.0,accent,bg)
+    studio_note(mut a,682.0,170.0,391.0,"MOTIF FAMILY",soft)
+    for i in 0..4i32 {
+        let label=match i {0=>"Mixed",1=>"Radial",2=>"Linear",_=>"Arcs"}
+        studio_key(mut a,682.0+104.0*i.to_f64(),201.0,96.0,42.0,30+i,label,15.0,
+                   if p.motif==i {ink} else {gray},if p.motif==i {bg} else {ink})
+    }
+    studio_note(mut a,682.0,262.0,140.0,"INK SET",soft)
+    studio_end(mut a,815.0,262.0,275.0,22.0,title,16.0,ink)
+    for i in 0..4i32 {
+        let x=682.0+i.to_f64()*104.0
+        bqt.box(mut a,x,293.0,96.0,50.0,8.0,if i==p.theme {ink} else {gray})
+        bqt.box(mut a,x+3.0,296.0,90.0,44.0,6.0,bg)
+        for j in 0..4i32 {bqt.box(mut a,x+7.0+j.to_f64()*21.0,300.0,19.0,36.0,3.0,poster_color(i,j))}
+        bqt.hotspot(mut a,x,293.0,96.0,50.0,10+i)
+    }
+    for i in 0..2i32 {
+        let x=684.0+i.to_f64()*222.0
+        studio_type(mut a,x,362.0,100.0,30.0,if i==0 {"Grid"} else {"Gutter"},17.0,550.0,ink)
+        studio_end(mut a,x+72.0,362.0,108.0,30.0,if i==0 {"${p.count} × ${p.count}"} else {"${p.gutter} px"},17.0,accent)
+        if i==0 {studio_range(mut a,x+5.0,414.0,171.0,2,3,8,p.count,gray,accent)}
+        else {studio_range(mut a,x+5.0,414.0,171.0,4,0,10,p.gutter,gray,accent)}
+    }
+    studio_key(mut a,682.0,448.0,200.0,42.0,23,if p.mirror {"Mirror on"} else {"Mirror off"},16.0,
+               if p.mirror {accent} else {gray},if p.mirror {bg} else {ink})
+    studio_key(mut a,890.0,448.0,200.0,42.0,if s.history==0 {0} else {26},
+               if s.history==2 {"Redo"} else {"Undo"},16.0,gray,if s.history==0 {0xff95918e} else {ink})
+    bqt.box(mut a,682.0,511.0,408.0,1.0,0.0,gray)
+    studio_note(mut a,682.0,526.0,140.0,"PROOF",soft)
+    studio_end(mut a,829.0,526.0,261.0,22.0,if s.stored {"Seed ${s.pinned.seed} saved"} else {"No saved print"},15.0,soft)
+    studio_key(mut a,682.0,563.0,200.0,50.0,25,if s.stored {"Replace proof"} else {"Save proof"},16.0,ink,bg)
+    studio_key(mut a,890.0,563.0,200.0,50.0,if s.stored {27} else {0},"Restore",16.0,gray,if s.stored {ink} else {0xff95918e})
+    board(move a,1120.0,644.0,.{})
+}
+
+test "poster tile edits mirror, survive saving and can be undone" {
+    let s=PosterState {}
+    poster_update(mut s,23,0)
+    poster_update(mut s,100,0)
+    assert s.plate.edits[0]==1 && poster_index(s.plate,4,0)==0
+    poster_update(mut s,25,0)
+    poster_update(mut s,1,0)
+    assert s.plate.edits.is_empty() && s.plate.seed==18
+    poster_update(mut s,27,0)
+    assert s.plate.edits[0]==1 && s.plate.seed==17
+    poster_update(mut s,26,0)
+    assert s.plate.seed==18
+    poster_update(mut s,26,0)
+    assert s.plate.seed==17
+}

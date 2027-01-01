@@ -1,0 +1,154 @@
+namespace bqt
+
+/// Logical design units scale together. Zero basis divides remaining space by weight.
+@derive(Copy)
+pub struct Layout {
+    basis: f64 = 0.0
+    weight: f64 = 1.0
+    gap: f64 = 0.0
+    inset_x: f64 = 0.0
+    inset_y: f64 = 0.0
+    radius: f64 = 0.0
+    background: u32 = 0
+    transition: Transition = Transition {}
+}
+
+pub struct Window {
+    title: str
+    width: i32 = 1000
+    height: i32 = 620
+    min_width: i32 = 680
+    min_height: i32 = 420
+}
+
+@derive(Copy)
+pub enum Align { Left, Center, Right }
+
+@derive(Copy)
+pub struct Font {
+    size: f64 = 20.0
+    weight: f64 = 500.0
+    tracking: f64 = 0.0
+    ink: u32 = 0xfff2f6fa
+    align: Align = .Left
+}
+
+@derive(Copy)
+pub struct Range {
+    value: i32
+    low: i32 = 0
+    high: i32
+}
+
+priv enum Widget<M: Copy> {
+    Row, Column, Space,
+    Enter { motion: Entrance },
+    Label { text: str, font: Font },
+    Symbol { icon: Icon, color: u32, size: f64 },
+    Toggle { label: str, checked: bool, action: M, accent: u32 },
+    Dial { label: str, number: str, unit: str, range: Range, action: M, accent: u32 },
+    Steps { range: Range, action: M, accent: u32 },
+    Artboard { a: Art, width: f64, height: f64, actions: Vec<M> },
+    Choice { title: str, detail: str, action: M, accent: u32 },
+    Pad { title: str, action: M, bg: u32, ink: u32, size: f64 },
+    Button { label: str, action: M, accent: u32 },
+    Slider { range: Range, action: M, accent: u32 },
+    Segments { labels: Vec<str>, selected: i32, action: M, accent: u32 },
+    Checkbox { label: str, checked: bool, action: M, accent: u32 },
+    Progress { range: Range, accent: u32 },
+    Badge { label: str, accent: u32 },
+    Sparkline { points: Vec<f64>, grid: bool, accent: u32 },
+}
+
+/// All controls carry the application's message type. Layout nodes compose recursively.
+pub struct Node<M: Copy> {
+    priv cache_key: i32 = 0
+    priv revision: i32 = 0
+    priv body: Widget<M>
+    priv style: Layout
+    priv children: Vec<Node<M>>
+}
+
+priv fn leaf<M: Copy>(move body: Widget<M>, style: Layout) -> Node<M> {
+    Node { body, style, children: [] }
+}
+
+/// Slide and/or fade an entire subtree into its regular layout slot on mount.
+/// The key is unique across all transitions and entrances in this window.
+pub fn enter<M: Copy>(move child: Node<M>, motion: Entrance) -> Node<M> {
+    let style = Layout { basis: child.style.basis, weight: child.style.weight }
+    Node { body: .Enter { motion }, style, children: [move child] }
+}
+
+pub fn row<M: Copy>(move children: Vec<Node<M>>, layout: Layout) -> Node<M> {
+    Node { body: .Row, children, style: layout }
+}
+pub fn column<M: Copy>(move children: Vec<Node<M>>, layout: Layout) -> Node<M> {
+    Node { body: .Column, children, style: layout }
+}
+pub fn space<M: Copy>(layout: Layout) -> Node<M> { leaf<M>(.Space, layout) }
+pub fn text<M: Copy>(move label: str, font: Font, layout: Layout) -> Node<M> {
+    leaf<M>(.Label { text: label, font }, layout)
+}
+pub fn icon<M: Copy>(image: Icon, color: u32, size: f64, layout: Layout) -> Node<M> {
+    leaf<M>(.Symbol { icon: image, color, size }, layout)
+}
+pub fn toggle<M: Copy>(move label: str, checked: bool, action: M, accent: u32, layout: Layout) -> Node<M> {
+    leaf<M>(.Toggle { label, checked, action, accent }, layout)
+}
+pub struct Dial<M: Copy> {
+    label: str
+    number: str
+    unit: str
+    range: Range
+    action: M
+    accent: u32
+    layout: Layout = Layout {}
+}
+pub fn dial<M: Copy>(move model: Dial<M>) -> Node<M> {
+    let Dial { label, number, unit, range, action, accent, layout } = move model
+    leaf<M>(.Dial { label, number, unit, range, action, accent }, layout)
+}
+pub fn steps<M: Copy>(range: Range, action: M, accent: u32, layout: Layout) -> Node<M> {
+    leaf<M>(.Steps { range, action, accent }, layout)
+}
+/// A two-line navigation target with a single focus stop.
+pub fn choice<M: Copy>(move title: str, move detail: str, action: M, accent: u32, layout: Layout) -> Node<M> {
+    leaf<M>(.Choice { title, detail, action, accent }, layout)
+}
+
+/// A flat, keyboard-activatable button. An empty title makes a color or pixel swatch.
+pub fn pad<M: Copy>(move title: str, action: M, bg: u32, ink: u32, size: f64, layout: Layout) -> Node<M> {
+    leaf<M>(.Pad { title, action, bg, ink, size }, layout)
+}
+
+pub fn button<M: Copy>(move label: str, action: M, accent: u32, layout: Layout) -> Node<M> {
+    leaf<M>(.Button { label, action, accent }, layout)
+}
+
+/// Tap or drag to an absolute integer. Arrow keys move by one unit.
+pub fn slider<M: Copy>(range: Range, action: M, accent: u32, layout: Layout) -> Node<M> {
+    leaf<M>(.Slider { range, action, accent }, layout)
+}
+
+/// Options report their zero-based index.
+pub fn segments<M: Copy>(move labels: Vec<str>, selected: i32, action: M, accent: u32, layout: Layout) -> Node<M> {
+    leaf<M>(.Segments { labels, selected, action, accent }, layout)
+}
+
+pub fn checkbox<M: Copy>(move label: str, checked: bool, action: M, accent: u32, layout: Layout) -> Node<M> {
+    leaf<M>(.Checkbox { label, checked, action, accent }, layout)
+}
+
+pub fn progress<M: Copy>(range: Range, accent: u32, layout: Layout) -> Node<M> {
+    leaf<M>(.Progress { range, accent }, layout)
+}
+
+pub fn badge<M: Copy>(move label: str, accent: u32, layout: Layout) -> Node<M> {
+    leaf<M>(.Badge { label, accent }, layout)
+}
+
+/// Equally spaced samples, clipped to [-1, 1]. Zero is the center line.
+pub fn sparkline<M: Copy>(move points: Vec<f64>, grid: bool, accent: u32, layout: Layout) -> Node<M> {
+    leaf<M>(.Sparkline { points, grid, accent }, layout)
+}

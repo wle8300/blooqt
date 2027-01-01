@@ -1,0 +1,321 @@
+namespace showcase
+
+// Shared drawing primitives for the six precision workspaces.
+priv fn studio_type(mut a:bqt.Art,x:f64,y:f64,w:f64,h:f64,t:str,size:f64,weight:f64,ink:u32) {
+    bqt.word(mut a,x,y,w,h,t,.{size,weight,ink})
+}
+
+priv fn studio_note(mut a:bqt.Art,x:f64,y:f64,w:f64,t:str,ink:u32) {
+    bqt.word(mut a,x,y,w,22.0,t,.{size:12.0,weight:700.0,tracking:1.35,ink})
+}
+
+priv fn studio_end(mut a:bqt.Art,x:f64,y:f64,w:f64,h:f64,t:str,size:f64,ink:u32) {
+    bqt.word(mut a,x,y,w,h,t,.{size,weight:600.0,ink,align:.Right})
+}
+
+priv fn studio_key(mut a:bqt.Art,x:f64,y:f64,w:f64,h:f64,id:i32,t:str,size:f64,bg:u32,ink:u32) {
+    bqt.box(mut a,x,y,w,h,8.0,bg)
+    bqt.word(mut a,x,y,w,h,t,.{size,weight:610.0,ink,align:.Center})
+    if id>0 { bqt.hotspot(mut a,x,y,w,h,id) }
+}
+
+priv fn studio_range(mut a:bqt.Art,x:f64,y:f64,w:f64,id:i32,lo:i32,hi:i32,n:i32,
+                    track:u32,color:u32) {
+    let p=w*(n-lo).to_f64()/(hi-lo).to_f64()
+    bqt.box(mut a,x,y-2.5,w,5.0,2.5,track)
+    if p>0.0 { bqt.box(mut a,x,y-2.5,p,5.0,2.5,color) }
+    bqt.dot(mut a,x+p,y,9.0,color)
+    bqt.dot(mut a,x+p,y,4.0,0xffffffff)
+    bqt.drag(mut a,x,y-16.0,w,32.0,id,lo,hi,n)
+}
+
+
+@derive(Copy, std.Json)
+priv struct PaletteState {
+    r: i32 = 255
+    g: i32 = 117
+    b: i32 = 83
+    mode: i32 = 0
+    harmony: i32 = 0
+    hue: i32 = 12
+    saturation: i32 = 100
+    light: i32 = 66
+    slot: i32 = 1
+    a: i32 = 0xff7553
+    c: i32 = 0xb0a4ff
+    d: i32 = 0x84d4bd
+    e: i32 = 0xffd369
+}
+
+priv fn palette_rgb(s: PaletteState) -> i32 { (s.r << 16) | (s.g << 8) | s.b }
+priv fn palette_ink(code: i32) -> u32 { 0xff000000 | code.to_u32() }
+priv fn palette_linear(c:i32) -> f64 {
+    let u=c.to_f64()/255.0
+    if u<=0.04045 {u/12.92} else {std.f64.pow((u+0.055)/1.055,2.4)}
+}
+priv fn palette_lum(code:i32) -> f64 {
+    0.2126*palette_linear(code>>16)+0.7152*palette_linear((code>>8)&255)+0.0722*palette_linear(code&255)
+}
+priv fn palette_text(code:i32) -> u32 {
+    if palette_lum(code)>0.17913 {0xff000000} else {0xffffffff}
+}
+
+priv fn palette_ratio(c:i32,b:i32) -> f64 {
+    let x=palette_lum(c)+0.05
+    let y=palette_lum(b)+0.05
+    std.f64.max(x,y)/std.f64.min(x,y)
+}
+
+priv fn palette_hsl(h:i32,s:i32,l:i32) -> i32 {
+    let k=h.to_f64()/60.0
+    let y=l.to_f64()/100.0
+    let chroma=(1.0-std.f64.abs(2.0*y-1.0))*s.to_f64()/100.0
+    let mid=y-chroma*0.5
+    let sector=h/60
+    let f=k-sector.to_f64()
+    let v=chroma*(if sector%2==0 {f} else {1.0-f})
+    let a=std.f64.round((mid+chroma)*255.0).to_i32()
+    let b=std.f64.round((mid+v)*255.0).to_i32()
+    let c=std.f64.round(mid*255.0).to_i32()
+    match sector {
+        0=>(a<<16)|(b<<8)|c, 1=>(b<<16)|(a<<8)|c, 2=>(c<<16)|(a<<8)|b,
+        3=>(c<<16)|(b<<8)|a, 4=>(b<<16)|(c<<8)|a, _=>(a<<16)|(c<<8)|b
+    }
+}
+
+priv fn palette_set(mut s:PaletteState,c:i32,convert:bool) {
+    s.r=c>>16
+    s.g=(c>>8)&255
+    s.b=c&255
+    if !convert {return}
+    let r=s.r.to_f64()
+    let g=s.g.to_f64()
+    let b=s.b.to_f64()
+    let hi=std.f64.max(r,std.f64.max(g,b))
+    let lo=std.f64.min(r,std.f64.min(g,b))
+    let delta=hi-lo
+    s.light=std.f64.round((hi+lo)*100.0/510.0).to_i32()
+    if delta==0.0 {s.saturation=0;return}
+    s.saturation=std.f64.round(delta*100.0/(255.0-std.f64.abs(hi+lo-255.0))).to_i32()
+    let h=if hi==r {(g-b)/delta} else if hi==g {2.0+(b-r)/delta} else {4.0+(r-g)/delta}
+    s.hue=(std.f64.round(60.0*h).to_i32()+360)%360
+}
+
+priv fn palette_digit(n: i32) -> str {
+    match n {
+        0 => "0", 1 => "1", 2 => "2", 3 => "3", 4 => "4", 5 => "5",
+        6 => "6", 7 => "7", 8 => "8", 9 => "9", 10 => "A", 11 => "B",
+        12 => "C", 13 => "D", 14 => "E", _ => "F"
+    }
+}
+priv fn palette_hex(code: i32) -> str {
+    let a = palette_digit((code >> 20)&15)
+    let b = palette_digit((code >> 16)&15)
+    let c = palette_digit((code >> 12)&15)
+    let d = palette_digit((code >> 8)&15)
+    let e = palette_digit((code >> 4)&15)
+    let f = palette_digit(code&15)
+    "#${a}${b}${c}${d}${e}${f}"
+}
+
+priv fn palette_slot(s: PaletteState, i: i32) -> i32 {
+    match i { 1 => s.a, 2 => s.c, 3 => s.d, _ => s.e }
+}
+
+priv fn palette_mix(s: PaletteState, i: i32) -> i32 {
+    // Interpolate each sRGB channel toward black or white in quarter steps.
+    let weight = if i < 2 { 2+i } else { 6-i }
+    let extra = if i < 2 { 0 } else { (4-weight)*255 }
+    let red = (s.r*weight+extra+2)/4
+    let green = (s.g*weight+extra+2)/4
+    let blue = (s.b*weight+extra+2)/4
+    (red << 16) | (green << 8) | blue
+}
+
+priv fn palette_harmony(s:PaletteState,i:i32) -> i32 {
+    let offset=match s.harmony {
+        0 => 30*(i-2)
+        1 => match i {0=>120,1=>240,2=>0,3=>120,_=>240}
+        _ => match i {0=>150,1=>180,2=>0,3=>180,_=>210}
+    }
+    if i==2 {return palette_rgb(s)}
+    let light=if s.harmony==1 || s.harmony==2 {s.light+(if i<2 {-16} else {10})} else {s.light}
+    palette_hsl((s.hue+offset+360)%360,s.saturation,std.num.clamp(light,0,100))
+}
+
+priv fn palette_channel(s:PaletteState,i:i32) -> i32 {
+    match i {1=>s.r,2=>s.g,3=>s.b,6=>s.hue,7=>s.saturation,_=>s.light}
+}
+
+priv fn palette_change(s:PaletteState,i:i32,n:i32) -> i32 {
+    match i {
+        1=>(n<<16)|(s.g<<8)|s.b
+        2=>(s.r<<16)|(n<<8)|s.b
+        3=>(s.r<<16)|(s.g<<8)|n
+        6=>palette_hsl(n,s.saturation,s.light)
+        7=>palette_hsl(s.hue,n,s.light)
+        _=>palette_hsl(s.hue,s.saturation,n)
+    }
+}
+
+priv fn palette_update(mut s: PaletteState, id: i32, value: i32) {
+    if id>=40 && id<=58 {
+        let i=id%10
+        let n=palette_channel(s,i)+(if id<50 {-1} else {1})
+        palette_update(mut s,i,n)
+        return
+    }
+    if id>=1 && id<=3 {
+        let c=palette_change(s,id,std.num.clamp(value,0,255))
+        palette_set(mut s,c,true)
+    } else if id>=6 && id<=8 {
+        let n=std.num.clamp(value,0,if id==6 {359} else {100})
+        match id {6=>s.hue=n,7=>s.saturation=n,_=>s.light=n}
+        let c=palette_change(s,id,n)
+        palette_set(mut s,c,false)
+    } else if id==5 {
+        let code=palette_rgb(s)
+        match s.slot {1=>s.a=code,2=>s.c=code,3=>s.d=code,_=>s.e=code}
+    } else if id==9 || id==10 {s.mode=id-9}
+    else if id>=15 && id<=18 {s.slot=id-14}
+    else if id>=30 && id<=32 {s.harmony=id-30}
+    else {
+        let code=if id==4 {0xffffff-palette_rgb(s)}
+        else if id>=11 && id<=14 {s.slot=id-10;palette_slot(s,s.slot)}
+        else if id>=20 && id<=24 {palette_mix(s,id-20)}
+        else if id>=25 && id<=29 {palette_harmony(s,id-25)}
+        else {return}
+        palette_set(mut s,code,true)
+    }
+}
+
+priv fn palette_view(s:PaletteState) -> bqt.Node<Action> {
+    let a=bqt.art()
+    let rgb=palette_rgb(s)
+    let fg=palette_text(rgb)
+    let ink:u32=0xfff4f5f6
+    let dim:u32=0xffb8bcc6
+    let bg:u32=0xff1c1e24
+    let gray:u32=0xff34363f
+    bqt.box(mut a,0.0,0.0,1120.0,644.0,0.0,bg)
+    bqt.box(mut a,0.0,0.0,640.0,276.0,0.0,palette_ink(rgb))
+    studio_note(mut a,32.0,24.0,265.0,"ACTIVE COLOR     /     sRGB",fg)
+    studio_type(mut a,28.0,75.0,461.0,110.0,palette_hex(rgb),82.0,690.0,fg)
+    studio_type(mut a,32.0,204.0,328.0,40.0,"rgb(${s.r}, ${s.g}, ${s.b})",19.0,550.0,fg)
+    studio_end(mut a,311.0,204.0,293.0,40.0,"hsl(${s.hue}°, ${s.saturation}%, ${s.light}%)",19.0,fg)
+    for i in 0..60i32 {
+        let angle=(i*6).to_f64()*0.01745329252
+        let u=std.f64.cos(angle)
+        let v=std.f64.sin(angle)
+        let radius=if i%5==0 {63.0} else {57.0}
+        bqt.line(mut a,542.0+42.0*u,110.0+42.0*v,542.0+radius*u,110.0+radius*v,3.0,palette_ink(palette_hsl(i*6,94,52)))
+    }
+    let theta=s.hue.to_f64()*0.01745329252
+    bqt.dot(mut a,542.0+54.0*std.f64.cos(theta),110.0+54.0*std.f64.sin(theta),7.0,fg)
+    bqt.dot(mut a,542.0,110.0,4.0,fg)
+    for i in 0..5i32 {
+        let c=palette_mix(s,i)
+        let x=i.to_f64()*128.0
+        bqt.box(mut a,x,276.0,128.0,86.0,0.0,palette_ink(c))
+        bqt.word(mut a,x,276.0,128.0,86.0,palette_hex(c),.{size:16.0,weight:610.0,ink:palette_text(c),align:.Center})
+        bqt.hotspot(mut a,x,276.0,128.0,86.0,20+i)
+    }
+    studio_note(mut a,30.0,392.0,165.0,"HARMONIES",dim)
+    for i in 0..3i32 {
+        let label=match i {0=>"Analogous",1=>"Triadic",_=>"Split"}
+        studio_key(mut a,229.0+129.0*i.to_f64(),382.0,122.0,40.0,30+i,label,15.0,
+                   if i==s.harmony {ink} else {gray},if i==s.harmony {bg} else {ink})
+    }
+    for i in 0..5i32 {
+        let c=palette_harmony(s,i)
+        studio_key(mut a,30.0+117.0*i.to_f64(),440.0,111.0,68.0,25+i,palette_hex(c),15.0,palette_ink(c),palette_text(c))
+    }
+    studio_note(mut a,30.0,530.0,155.0,"CONTRAST",dim)
+    studio_type(mut a,30.0,552.0,160.0,36.0,"Body text",17.0,590.0,ink)
+    for i in 0..2i32 {
+        let c=if i==0 {0} else {0xffffff}
+        let r=palette_ratio(rgb,c)
+        let n=std.f64.round(10.0*r).to_i32()
+        let level=if r>=7.0 {"AAA"} else if r>=4.5 {"AA"} else {"Fail"}
+        let x=190.0+213.0*i.to_f64()
+        bqt.box(mut a,x,531.0,205.0,78.0,10.0,palette_ink(rgb))
+        studio_type(mut a,x+16.0,531.0,58.0,78.0,"Aa",33.0,650.0,palette_ink(c))
+        studio_end(mut a,x+64.0,531.0,129.0,78.0,"${n/10}.${n%10}∶1  ${level}",15.0,palette_ink(c))
+    }
+    bqt.box(mut a,640.0,276.0,1.0,368.0,0.0,gray)
+    studio_type(mut a,676.0,24.0,152.0,50.0,"Channels",24.0,650.0,ink)
+    for i in 0..2i32 {
+        studio_key(mut a,822.0+74.0*i.to_f64(),29.0,67.0,42.0,9+i,if i==0 {"RGB"} else {"HSL"},15.0,
+                   if i==s.mode {ink} else {gray},if i==s.mode {bg} else {ink})
+    }
+    studio_key(mut a,978.0,29.0,108.0,42.0,4,"Invert",15.0,gray,ink)
+    for i in 0..3i32 {
+        let id=i+1+5*s.mode
+        let name=match id {1=>"Red",2=>"Green",3=>"Blue",6=>"Hue",7=>"Saturation",_=>"Lightness"}
+        let n=palette_channel(s,id)
+        let maximum=if id<=3 {255} else if id==6 {359} else {100}
+        let y=97.0+93.0*i.to_f64()
+        studio_type(mut a,676.0,y,220.0,28.0,name,17.0,560.0,ink)
+        studio_end(mut a,926.0,y,160.0,28.0,"${n}",20.0,ink)
+        studio_key(mut a,676.0,y+34.0,42.0,38.0,40+id,"−",20.0,gray,ink)
+        studio_key(mut a,1044.0,y+34.0,42.0,38.0,50+id,"+",20.0,gray,ink)
+        for j in 0..73i32 {
+            let c=palette_change(s,id,j*maximum/72)
+            bqt.box(mut a,735.0+j.to_f64()*4.0,y+46.0,4.0,14.0,0.0,palette_ink(c))
+        }
+        let p=735.0+292.0*n.to_f64()/maximum.to_f64()
+        bqt.dot(mut a,p,y+53.0,12.0,0xff101010)
+        bqt.dot(mut a,p,y+53.0,10.0,ink)
+        bqt.dot(mut a,p,y+53.0,7.0,palette_ink(rgb))
+        bqt.drag(mut a,735.0,y+32.0,292.0,42.0,id,0,maximum,n)
+    }
+    bqt.box(mut a,676.0,387.0,410.0,1.0,0.0,gray)
+    studio_type(mut a,676.0,400.0,200.0,38.0,"Library",21.0,620.0,ink)
+    studio_end(mut a,840.0,400.0,246.0,38.0,"Select a slot to save",14.0,dim)
+    for i in 1..=4i32 {
+        let x=676.0+104.0*(i-1).to_f64()
+        let c=palette_slot(s,i)
+        studio_key(mut a,x,451.0,98.0,50.0,10+i,palette_hex(c),14.0,palette_ink(c),palette_text(c))
+        studio_key(mut a,x,506.0,98.0,38.0,14+i,"Slot ${i}",14.0,if i==s.slot {ink} else {gray},if i==s.slot {bg} else {ink})
+    }
+    let saved=palette_slot(s,s.slot)==rgb
+    studio_key(mut a,676.0,563.0,410.0,48.0,if saved {0} else {5},
+               if saved {"Saved in slot ${s.slot}"} else {"Save color to slot ${s.slot}"},17.0,
+               if saved {gray} else {ink},if saved {dim} else {bg})
+    board(move a,1120.0,644.0,.{})
+}
+
+test "hue survives neutral mixes and precision buttons stay within range" {
+    let s=PaletteState {}
+    palette_update(mut s,10,0)
+    palette_update(mut s,6,240)
+    palette_update(mut s,7,0)
+    palette_update(mut s,8,50)
+    assert s.hue==240 && s.r==s.b
+    palette_update(mut s,7,100)
+    assert palette_rgb(s)==0x0000ff && palette_ratio(0,0xffffff)>20.9
+    palette_update(mut s,17,0)
+    palette_update(mut s,5,0)
+    assert s.d==0x0000ff && s.a==0xff7553
+    palette_update(mut s,48,0)
+    assert s.light==49
+}
+
+test "color mixing preserves saved swatches until explicitly overwritten" {
+    let s = PaletteState {}
+    assert palette_hex(palette_rgb(s)) == "#FF7553"
+    palette_update(mut s,4,0)
+    assert palette_hex(palette_rgb(s)) == "#008AAC" && s.a == 0xff7553
+    palette_update(mut s,5,0)
+    palette_update(mut s,11,0)
+    assert palette_rgb(s) == 0x008aac
+    palette_update(mut s,1,700)
+    assert s.r == 255 && palette_mix(s,2) == palette_rgb(s)
+}
+
+test "bright greens take dark type while saturated blues retain white type" {
+    assert palette_text(0x00f000) == 0xff000000
+    assert palette_text(0x0000ff) == 0xffffffff
+    assert palette_text(0xffffff) == 0xff000000
+    assert palette_text(0) == 0xffffffff
+}

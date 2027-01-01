@@ -1,0 +1,254 @@
+namespace showcase
+
+@derive(Copy, std.Json)
+priv struct CafeLine {
+    sku: i32 = 0
+    qty: i32 = 0
+    large: bool = false
+    oat: bool = false
+    shot: bool = false
+}
+@derive(std.Json)
+priv struct CafeState {
+    a: CafeLine = CafeLine {qty: 1}
+    b: CafeLine = CafeLine {sku: 3, qty: 1, oat: true}
+    c: CafeLine = CafeLine {}
+    d: CafeLine = CafeLine {}
+    e: CafeLine = CafeLine {}
+    f: CafeLine = CafeLine {}
+    draft: CafeLine = CafeLine {}
+    line: i32 = -1
+    stage: i32 = 0
+    takeaway: bool = false
+    cash: i32 = 0
+    order: i32 = 42
+}
+priv const CAFE_INK: u32 = 0xff123d34
+priv const CAFE_CREAM: u32 = 0xfff7f2e9
+priv const CAFE_MINT: u32 = 0xffd2f2ae
+priv const CAFE_SOFT: u32 = 0xffadc5b8
+
+priv fn cafe_name(i: i32) -> str {
+    match i { 0 => "Flat white", 1 => "Cortado", 2 => "Espresso", 3 => "Mocha", 4 => "Matcha", _ => "Chai latte" }
+}
+priv fn cafe_price(i: i32) -> i32 {
+    match i { 0 => 340, 1 => 310, 2 => 250, 3 => 390, 4 => 420, _ => 380 }
+}
+priv fn cafe_money(n: i32) -> str { "£${n/100}.${(n/10)%10}${n%10}" }
+priv fn cafe_get(s: CafeState,i: i32) -> CafeLine {
+    match i { 0 => s.a, 1 => s.b, 2 => s.c, 3 => s.d, 4 => s.e, _ => s.f }
+}
+priv fn cafe_amount(l: CafeLine) -> i32 {
+    let cents = cafe_price(l.sku)
+    if l.large { cents += 60 }
+    if l.oat { cents += 40 }
+    if l.shot { cents += 70 }
+    l.qty*cents
+}
+priv fn cafe_total(s: CafeState) -> i32 {
+    let n: i32 = 0
+    for i in 0..6i32 { n += cafe_amount(cafe_get(s,i)) }
+    n
+}
+priv fn cafe_slot(s: CafeState) -> i32 {
+    for i in 0..6i32 { if cafe_get(s,i).qty == 0 { return i } }
+    -1
+}
+priv fn cafe_update(mut s: CafeState,id: i32,value: i32) {
+    if s.stage == 3 {
+        if id == 30 { s = CafeState {a: CafeLine {},b: CafeLine {},order: s.order%999+1} }
+        return
+    }
+    if id == 7 { s.stage=0; s.cash=0; return }
+    if s.stage == 2 {
+        let due=cafe_total(s)
+        if id == 25 { s.cash=due }
+        if id == 26 { s.cash=(due/500+1)*500 }
+        if id == 27 { s.cash=(due/1000+1)*1000+1000 }
+        if id == 28 && s.cash >= due && due>0 { s.stage=3 }
+        return
+    }
+    if s.stage == 1 {
+        if id == 8 && s.draft.qty>1 { s.draft.qty-=1 }
+        if id == 9 && s.draft.qty<9 { s.draft.qty+=1 }
+        if id == 10 && s.draft.sku!=2 { s.draft.large = !s.draft.large }
+        if id == 17 && s.draft.sku!=2 { s.draft.oat = !s.draft.oat }
+        if id == 18 { s.draft.shot = !s.draft.shot }
+        if id == 19 || id == 20 {
+            if id==20 { s.draft.qty=0 }
+            match s.line {
+                0 => s.a=s.draft
+                1 => s.b=s.draft
+                2 => s.c=s.draft
+                3 => s.d=s.draft
+                4 => s.e=s.draft
+                _ => s.f=s.draft
+            }
+            s.stage=0
+        }
+        return
+    }
+    if id>=1 && id<=6 && cafe_slot(s)>=0 {
+        s.line=cafe_slot(s)
+        s.draft=CafeLine {sku:id-1,qty:1}
+        s.stage=1
+    } else if id>=11 && id<=16 && cafe_get(s,id-11).qty>0 {
+        s.line=id-11
+        s.draft=cafe_get(s,s.line)
+        s.stage=1
+    } else if id==21 || id==22 { s.takeaway=id==22 }
+    else if id==23 && cafe_total(s)>0 { s.stage=2 }
+}
+priv fn cafe_art(mut a:bqt.Art,i:i32,x:f64,y:f64) {
+    let roast:u32=match i { 0=>0xffbd7841,1=>0xffa76235,2=>0xff592d1e,3=>0xff763f2e,4=>0xff7f9942,_=>0xffc88751 }
+    let r=if i==2 {39.0} else if i==1 {46.0} else {52.0}
+    bqt.dot(mut a,x+3.0,y+7.0,71.0,0x1c3c1b10)
+    bqt.dot(mut a,x,y,71.0,0xfffffcee)
+    bqt.dot(mut a,x,y,67.0,0xffeee9d8)
+    bqt.dot(mut a,x+2.0,y+4.0,r+4.0,0x30291d16)
+    bqt.line(mut a,x+r-9.0,y+16.0,x+r+7.0,y+27.0,17.0,0xffcfc7b5)
+    bqt.line(mut a,x+r-8.0,y+14.0,x+r+8.0,y+25.0,14.0,0xfffffff6)
+    bqt.dot(mut a,x,y,r,0xffffffff)
+    bqt.dot(mut a,x,y,r-4.0,0xff63301b)
+    bqt.dot(mut a,x,y,r-6.0,roast)
+    bqt.glow(mut a,x,y,r-6.0,0x70ffd898)
+    for k in 0..24i32 {
+        let (sn,cs)=std.f64.sin_cos(k.to_f64()*2.399)
+        let d=r-9.0-(k%4).to_f64()
+        bqt.dot(mut a,x+sn*d,y+cs*d,0.7+(k%3).to_f64()*0.35,0x96fff1c2)
+    }
+    if i==2 { bqt.dot(mut a,x-15.0,y-16.0,4.0,0x48ffda8a); return }
+    for k in 0..5i32 {
+        let d=k.to_f64()
+        let v=y+16.0-d*8.0
+        let spread=18.0-d*2.4
+        for side in [-1.0f64,1.0] {
+            bqt.line(mut a,x,v,x+side*spread,v-7.0,8.0,0xfffff6dc)
+            bqt.dot(mut a,x+side*spread,v-8.0,4.7,0xfffff6dc)
+        }
+    }
+    bqt.line(mut a,x,y+25.0,x,y-21.0,2.0,0xfffffade)
+}
+priv fn cafe_receipt(mut a:bqt.Art,s:CafeState) {
+    bqt.box(mut a,700.0,0.0,420.0,644.0,0.0,CAFE_INK)
+    desk_head(mut a,729.0,22.0,230.0,46.0,"Order  #${s.order}",29.0,0xffffffff)
+    desk_tag(mut a,990.0,37.0,108.0,if s.stage==3 {"PAID"} else {"COUNTER  1"},CAFE_MINT)
+    for i in 0..2i32 {
+        let on=s.takeaway==(i==1)
+        desk_btn(mut a,729.0+184.0*i.to_f64(),82.0,177.0,42.0,11.0,if i==0 {"Dine in"} else {"Take away"},if s.stage==0 {21+i} else {0},if on {CAFE_MINT} else {0xff295348},if on {CAFE_INK} else {0xffe4f2e9},16.0)
+    }
+    let y=143.0
+    for i in 0..6i32 {
+        let l=cafe_get(s,i)
+        if l.qty==0 { continue }
+        let milk=if l.sku==2 {"Short"} else if l.oat {"Oat"} else {"Whole milk"}
+        let size=if l.sku==2 {""} else if l.large {"Large  ·  "} else {"Regular  ·  "}
+        let shot=if l.shot {"  ·  Extra shot"} else {""}
+        desk_btn(mut a,730.0,y+10.0,36.0,36.0,9.0,"${l.qty}",0,if s.stage==1 && s.line==i {CAFE_MINT} else {0xff355e51},if s.stage==1 && s.line==i {CAFE_INK} else {0xffffffff},17.0)
+        desk_head(mut a,780.0,y+3.0,180.0,25.0,cafe_name(l.sku),18.0,0xffffffff)
+        desk_text(mut a,780.0,y+26.0,260.0,22.0,"${size}${milk}${shot}",14.0,CAFE_SOFT,500.0,.Left)
+        desk_text(mut a,982.0,y+4.0,108.0,24.0,cafe_money(cafe_amount(l)),17.0,0xffffffff,650.0,.Right)
+        bqt.line(mut a,730.0,y+54.0,1090.0,y+54.0,1.0,0xff33584e)
+        if s.stage==0 { bqt.hotspot(mut a,725.0,y,370.0,55.0,11+i) }
+        y+=56.0
+    }
+    let due=cafe_total(s)
+    if due==0 {
+        desk_head(mut a,730.0,240.0,330.0,42.0,"Your order is empty",23.0,0xffffffff)
+        desk_text(mut a,730.0,284.0,340.0,35.0,"Choose a drink to start a new order.",17.0,CAFE_SOFT,500.0,.Left)
+    } else if y<417.0 && s.stage==0 { desk_text(mut a,730.0,y+10.0,335.0,30.0,"Tap a line to edit or remove it.",15.0,CAFE_SOFT,500.0,.Left) }
+    desk_head(mut a,730.0,491.0,166.0,52.0,"Total",27.0,0xffffffff)
+    desk_text(mut a,880.0,491.0,210.0,52.0,cafe_money(due),32.0,0xffffffff,700.0,.Right)
+    let pay=s.stage==0 && due>0
+    let label=match s.stage {1=>"Editing order",2=>"Awaiting cash",3=>"New order",_=>"Checkout   →"}
+    desk_btn(mut a,730.0,557.0,360.0,60.0,15.0,move label,if pay {23} else if s.stage==3 {30} else {0},if pay || s.stage==3 {CAFE_MINT} else {0xff31584c},if pay || s.stage==3 {CAFE_INK} else {CAFE_SOFT},20.0)
+}
+priv fn cafe_view(s:CafeState) -> bqt.Node<Action> {
+    let a=bqt.art()
+    bqt.box(mut a,0.0,0.0,1120.0,644.0,0.0,CAFE_CREAM)
+    cafe_receipt(mut a,s)
+    if s.stage==0 {
+        for j in 0..3i32 {
+            let v=27.0+j.to_f64()*11.0
+            bqt.poly(mut a,[31.0,v,43.0,v+5.0,55.0,v,67.0,v+5.0],5.0,CAFE_INK)
+        }
+        desk_head(mut a,85.0,15.0,350.0,55.0,"Daybreak Coffee",32.0,CAFE_INK)
+        desk_tag(mut a,446.0,34.0,240.0,if cafe_slot(s)<0 {"6 LINES FULL  ·  EDIT A LINE"} else {"HOUSE MENU    /    HOT BAR"},CAFE_INK)
+        for i in 0..6i32 {
+            let paper:u32=match i {0=>0xffe2dfca,1=>0xffffccae,2=>0xffecd399,3=>0xffebc4b7,4=>0xffcfdfb7,_=>0xffedd5bb}
+            let x=27.0+(i%3).to_f64()*220.0
+            let y=86.0+(i/3).to_f64()*273.0
+            bqt.box(mut a,x,y,206.0,258.0,20.0,paper)
+            cafe_art(mut a,i,x+103.0,y+96.0)
+            desk_head(mut a,x+17.0,y+181.0,175.0,32.0,cafe_name(i),22.0,CAFE_INK)
+            desk_text(mut a,x+17.0,y+211.0,124.0,30.0,cafe_money(cafe_price(i)),18.0,CAFE_INK,500.0,.Left)
+            if cafe_slot(s)>=0 {
+                desk_btn(mut a,x+147.0,y+200.0,41.0,41.0,21.0,"+",0,CAFE_INK,0xffffffff,25.0)
+                bqt.hotspot(mut a,x,y,206.0,258.0,i+1)
+            }
+        }
+    } else if s.stage==1 {
+        let l=s.draft
+        let editing=cafe_get(s,s.line).qty>0
+        desk_btn(mut a,32.0,26.0,125.0,48.0,13.0,"‹   Menu",7,0xffeae5d9,CAFE_INK,18.0)
+        if editing { desk_btn(mut a,547.0,26.0,121.0,48.0,13.0,"Remove",20,0xffffded0,0xff923822,17.0) }
+        cafe_art(mut a,l.sku,114.0,180.0)
+        desk_head(mut a,219.0,118.0,405.0,65.0,cafe_name(l.sku),46.0,CAFE_INK)
+        desk_text(mut a,219.0,184.0,398.0,46.0,"${cafe_money(cafe_price(l.sku))}  ·  Base price",21.0,CAFE_INK,500.0,.Left)
+        for i in 0..3i32 {
+            if l.sku==2 && i!=2 {continue}
+            let y=279.0+i.to_f64()*77.0
+            let on=match i {0=>l.large,1=>l.oat,_=>l.shot}
+            let name=match i {0=>"Large cup",1=>"Oat milk",_=>"Extra espresso shot"}
+            let diff=match i {0=>"+ £0.60",1=>"+ £0.40",_=>"+ £0.70"}
+            bqt.box(mut a,32.0,y,636.0,66.0,14.0,if on {CAFE_MINT} else {0xffffffff})
+            desk_head(mut a,54.0,y,312.0,66.0,move name,20.0,CAFE_INK)
+            desk_text(mut a,411.0,y,152.0,66.0,move diff,17.0,CAFE_INK,520.0,.Right)
+            bqt.box(mut a,590.0,y+17.0,56.0,32.0,16.0,if on {CAFE_INK} else {0xffcdd5ce})
+            bqt.dot(mut a,if on {630.0} else {606.0},y+33.0,12.0,0xffffffff)
+            bqt.hotspot(mut a,32.0,y,636.0,66.0,match i {0=>10,1=>17,_=>18})
+        }
+        desk_btn(mut a,32.0,551.0,65.0,65.0,15.0,"−",if l.qty>1 {8} else {0},0xffffffff,if l.qty>1 {CAFE_INK} else {0xffbcc9bc},30.0)
+        desk_btn(mut a,98.0,551.0,75.0,65.0,0.0,"${l.qty}",0,0,CAFE_INK,24.0)
+        desk_btn(mut a,174.0,551.0,65.0,65.0,15.0,"+",if l.qty<9 {9} else {0},0xffffffff,if l.qty<9 {CAFE_INK} else {0xffbcc9bc},30.0)
+        let verb=if editing {"Save changes"} else {"Add to order"}
+        desk_btn(mut a,259.0,551.0,409.0,65.0,15.0,"${verb}    ·    ${cafe_money(cafe_amount(l))}",19,CAFE_INK,0xffffffff,20.0)
+    } else {
+        let due=cafe_total(s)
+        if s.stage==2 {
+            desk_btn(mut a,31.0,25.0,151.0,48.0,13.0,"‹   Edit order",7,0xffeae5d9,CAFE_INK,17.0)
+            desk_tag(mut a,40.0,129.0,401.0,"CASH PAYMENT    /    AMOUNT DUE",CAFE_INK)
+            desk_head(mut a,38.0,151.0,578.0,100.0,cafe_money(due),76.0,CAFE_INK)
+            for i in 0..3i32 {
+                let amt=match i {0=>due,1=>(due/500+1)*500,_=>(due/1000+1)*1000+1000}
+                let on=s.cash==amt
+                desk_btn(mut a,38.0+i.to_f64()*212.0,282.0,201.0,80.0,15.0,if i==0 {"Exact cash"} else {cafe_money(amt)},25+i,if on {CAFE_INK} else {0xffffffff},if on {0xffffffff} else {CAFE_INK},21.0)
+            }
+            desk_head(mut a,39.0,409.0,600.0,54.0,if s.cash==0 {"Select cash received"} else {"Change due    ${cafe_money(s.cash-due)}"},29.0,CAFE_INK)
+            desk_btn(mut a,38.0,550.0,624.0,67.0,15.0,"Record payment",if s.cash>0 {28} else {0},if s.cash>0 {CAFE_INK} else {0xffcdd6cc},0xffffffff,22.0)
+        } else {
+            bqt.dot(mut a,351.0,157.0,72.0,CAFE_MINT)
+            bqt.poly(mut a,[316.0,159.0,339.0,182.0,387.0,131.0],9.0,CAFE_INK)
+            desk_btn(mut a,0.0,265.0,700.0,83.0,0.0,"Payment recorded",0,0,CAFE_INK,43.0)
+            desk_btn(mut a,0.0,358.0,700.0,52.0,0.0,"Cash received    ${cafe_money(s.cash)}",0,0,CAFE_INK,23.0)
+            desk_btn(mut a,105.0,444.0,490.0,86.0,23.0,"Change due    ${cafe_money(s.cash-due)}",0,CAFE_MINT,CAFE_INK,29.0)
+        }
+    }
+    board(move a,1120.0,644.0,.{})
+}
+test "Cafe preserves line modifiers, makes change and clears paid order" {
+    let s=CafeState {}
+    cafe_update(mut s,1,0)
+    cafe_update(mut s,17,0)
+    cafe_update(mut s,9,0)
+    cafe_update(mut s,19,0)
+    assert s.a.qty==1 && !s.a.oat && s.c.oat && cafe_total(s)==1530
+    cafe_update(mut s,23,0)
+    cafe_update(mut s,28,0)
+    assert s.stage==2
+    cafe_update(mut s,26,0)
+    cafe_update(mut s,28,0)
+    assert s.cash==2000 && s.stage==3
+    cafe_update(mut s,30,0)
+    assert s.order==43 && cafe_total(s)==0
+}

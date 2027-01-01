@@ -1,0 +1,201 @@
+namespace showcase
+
+// Navigation has separate actions so local controls can reuse numeric IDs.
+@derive(Copy, Eq)
+priv enum Action {
+    Open { page: i32 }, Home, Restart, Solo, PreviousApp, NextApp, Act { id: i32 },
+    Driver, Passenger, Sync, Fan, Shape, Amplitude, Frequency, Grid, Invert, Reset
+}
+
+priv fn act(id: i32) -> Action { .Act { id } }
+
+priv fn pad(move label: str, id: i32, bg: u32, ink: u32, size: f64, layout: bqt.Layout) -> bqt.Node<Action> {
+    bqt.pad<Action>(move label,act(id),bg,ink,size,layout)
+}
+
+@derive(std.Json)
+priv struct State {
+    page: i32 = -1
+    solo: bool = false
+    recent: i32 = -1
+    cabin: CabinState = CabinState {}
+    gallery: GalleryState = GalleryState {}
+    telemetry: TelemetryState = TelemetryState {}
+    mixer: MixerState = MixerState {}
+    easing: EasingState = EasingState {}
+    palette: PaletteState = PaletteState {}
+    pixels: PixelsState = PixelsState {}
+    typekit: TypekitState = TypekitState {}
+    poster: PosterState = PosterState {}
+    framing: FramingState = FramingState {}
+    solar: SolarState = SolarState {}
+    lights: LightsState = LightsState {}
+    greenhouse: GreenhouseState = GreenhouseState {}
+    parcels: ParcelsState = ParcelsState {}
+    sprint: SprintState = SprintState {}
+    cafe: CafeState = CafeState {}
+    rail: RailState = RailState {}
+    cinema: CinemaState = CinemaState {}
+    score: ScoreState = ScoreState {}
+    recipe: RecipeState = RecipeState {}
+}
+
+priv fn plate_valid(p:PosterPlate) -> bool {
+    p.count>=3 && p.count<=8 && (p.edits.is_empty() || p.edits.len()==64)
+}
+
+priv fn valid(s: State) -> bool {
+    if !s.pixels.cells.is_empty() && s.pixels.cells.len()!=512 { return false }
+    for entry in s.pixels.undo { if entry.len()!=512 { return false } }
+    for entry in s.pixels.redo { if entry.len()!=512 { return false } }
+    s.page >= -1 && s.page < 20 && s.recent>= -1 && s.recent<20 &&
+    cabin_valid(s.cabin) && gallery_valid(s.gallery) && s.pixels.layer>=0 && s.pixels.layer<=1 &&
+    s.easing.duration>=1 && s.easing.fps>=30 && s.framing.width>=6 && s.framing.zoom>=100 &&
+    plate_valid(s.poster.plate) && plate_valid(s.poster.pinned) && plate_valid(s.poster.before)
+}
+
+priv fn window() -> bqt.Window {
+    bqt.Window { title: "BloodQt Showcase", width: 1120, height: 736, min_width: 896, min_height: 589 }
+}
+
+priv fn restart(mut s: State) {
+    match s.page {
+        0 => s.cabin = CabinState {}
+        1 => s.gallery = GalleryState {}
+        2 => s.telemetry = TelemetryState {}
+        3 => s.mixer = MixerState {}
+        4 => s.easing = EasingState {}
+        5 => s.palette = PaletteState {}
+        6 => s.pixels = PixelsState {}
+        7 => s.typekit = TypekitState {}
+        8 => s.poster = PosterState {}
+        9 => s.framing = FramingState {}
+        10 => s.solar = SolarState {}
+        11 => s.lights = LightsState {}
+        12 => s.greenhouse = GreenhouseState {}
+        13 => s.parcels = ParcelsState {}
+        14 => s.sprint = SprintState {}
+        15 => s.cafe = CafeState {}
+        16 => s.rail = RailState {}
+        17 => s.cinema = CinemaState {}
+        18 => s.score = ScoreState {}
+        19 => s.recipe = RecipeState {}
+        _ => {}
+    }
+}
+
+priv fn update(mut s: State, e: bqt.Event<Action>) {
+    match e.action {
+        .Home => { s.solo = false
+            s.page = -1 }
+        .Solo => { if s.page >= 0 { s.solo = !s.solo } }
+        .PreviousApp => { if s.page >= 0 { s.page = (s.page+19)%20
+            s.recent=s.page } }
+        .NextApp => { if s.page >= 0 { s.page = (s.page+1)%20
+            s.recent=s.page } }
+        .Open {page} => { if page >= 0 && page < 20 { s.page = page
+            s.recent=page } }
+        .Restart => restart(mut s)
+        .Act {id} => {
+            match s.page {
+                0 => cabin_feature(mut s.cabin,id,e.value)
+                1 => signal_feature(mut s.gallery,id,e.value)
+                2 => telemetry_update(mut s.telemetry,id,e.value)
+                3 => mixer_update(mut s.mixer,id,e.value)
+                4 => easing_update(mut s.easing,id,e.value)
+                5 => palette_update(mut s.palette,id,e.value)
+                6 => pixels_update(mut s.pixels,id,e.value)
+                7 => typekit_update(mut s.typekit,id,e.value)
+                8 => poster_update(mut s.poster,id,e.value)
+                9 => framing_update(mut s.framing,id,e.value)
+                10 => solar_update(mut s.solar,id,e.value)
+                11 => lights_update(mut s.lights,id,e.value)
+                12 => greenhouse_update(mut s.greenhouse,id,e.value)
+                13 => parcels_update(mut s.parcels,id,e.value)
+                14 => sprint_update(mut s.sprint,id,e.value)
+                15 => cafe_update(mut s.cafe,id,e.value)
+                16 => rail_update(mut s.rail,id,e.value)
+                17 => cinema_update(mut s.cinema,id,e.value)
+                18 => score_update(mut s.score,id,e.value)
+                19 => recipe_update(mut s.recipe,id,e.value)
+                _ => {}
+            }
+        }
+        _ => {
+            if s.page == 0 { cabin_update(mut s.cabin,e) }
+            if s.page == 1 { gallery_update(mut s.gallery,e) }
+        }
+    }
+}
+
+priv fn demo_name(page: i32) -> str {
+    match page {
+        0 => "Cabin climate",
+        1 => "Signal Studio",
+        2 => "Lap telemetry",
+        3 => "Mixing desk",
+        4 => "Easing explorer",
+        5 => "Color mixer",
+        6 => "Pixel editor",
+        7 => "Type specimen",
+        8 => "Pattern press",
+        9 => "Print proof",
+        10 => "Solar home",
+        11 => "Room lighting",
+        12 => "Greenhouse",
+        13 => "Parcel dispatch",
+        14 => "Sprint Board",
+        15 => "Daybreak Coffee",
+        16 => "Coast Rail",
+        17 => "After Dark Cinema",
+        18 => "Courtside",
+        19 => "Pantry",
+        _ => "Showcase"
+    }
+}
+priv fn demo_body(s: State) -> bqt.Node<Action> {
+    match s.page {
+        0 => cabin_view(s.cabin),
+        1 => gallery_view(s.gallery),
+        2 => telemetry_view(s.telemetry),
+        3 => mixer_view(s.mixer),
+        4 => easing_view(s.easing),
+        5 => palette_view(s.palette),
+        6 => pixels_view(s.pixels),
+        7 => typekit_view(s.typekit),
+        8 => poster_view(s.poster),
+        9 => framing_view(s.framing),
+        10 => solar_view(s.solar),
+        11 => lights_view(s.lights),
+        12 => greenhouse_view(s.greenhouse),
+        13 => parcels_view(s.parcels),
+        14 => sprint_view(s.sprint),
+        15 => cafe_view(s.cafe),
+        16 => rail_view(s.rail),
+        17 => cinema_view(s.cinema),
+        18 => score_view(s.score),
+        19 => recipe_view(s.recipe),
+        _ => bqt.space<Action>(.{})
+    }
+}
+
+priv fn view(s: State) -> bqt.Node<Action> {
+    if s.page < 0 { return library(s.recent) }
+    if s.solo { return bqt.column<Action>([demo_body(s)],background:0xff0e1218) }
+    bqt.column<Action>([
+        toolbar(s.page),
+        bqt.row<Action>([demo_body(s)],inset_y:8.0,background:0xff101218),
+    ],background:0xff101218)
+}
+
+test "navigation preserves each model and restart resets only the active page" {
+    let s = State {}
+    update(mut s,.{action: .Open {page: 0},value: 0})
+    update(mut s,.{action: .Fan,value: 5})
+    update(mut s,.{action: .Home,value: 0})
+    update(mut s,.{action: .Open {page: 1},value: 0})
+    update(mut s,.{action: .Shape,value: 2})
+    assert s.gallery.shape == 2 && s.cabin.fan == 5
+    update(mut s,.{action: .Restart,value: 0})
+    assert s.gallery.shape == 0 && s.cabin.fan == 5 && valid(s)
+}

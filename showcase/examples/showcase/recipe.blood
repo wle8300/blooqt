@@ -1,0 +1,294 @@
+namespace showcase
+
+@derive(Copy, std.Json)
+priv struct RecipeState {
+    portions: i32 = 2
+    packed: i32 = 3
+    step: i32 = 0
+    salad: bool = false
+    shop: bool = false
+    previous_step: i32 = 0
+    other_portions: i32 = 4
+    other_packed: i32 = 0
+    other_step: i32 = 0
+}
+
+priv const RECIPE_GREEN: u32 = 0xff214934
+priv const RECIPE_YELLOW: u32 = 0xfff6dc65
+priv const RECIPE_PAPER: u32 = 0xfffcfaef
+priv const RECIPE_SOFT: u32 = 0xff637365
+
+priv fn recipe_bit(i: i32) -> i32 {
+    match i { 0 => 1, 1 => 2, 2 => 4, 3 => 8, 4 => 16, _ => 32 }
+}
+priv fn recipe_checked(s: RecipeState, i: i32) -> bool { (s.packed & recipe_bit(i)) != 0 }
+priv fn recipe_ready(s: RecipeState) -> i32 {
+    let n: i32 = 0
+    for i in 0..6i32 { if recipe_checked(s,i) { n += 1 } }
+    n
+}
+priv fn recipe_item(i: i32) -> str {
+    match i { 0 => "Linguine", 1 => "Olive oil", 2 => "Lemon", 3 => "Garlic", 4 => "Parmesan", _ => "Flat-leaf parsley" }
+}
+priv fn recipe_amount(portions: i32, i: i32) -> str {
+    match i {
+        0 => "${85*portions} g"
+        1 => "${15*portions} ml"
+        2 => if portions == 1 { "½" } else if portions%2 == 1 { "${portions/2}½" } else { "${portions/2}" }
+        3 => if portions == 1 { "1 clove" } else { "${portions} cloves" }
+        4 => "${portions*20} g"
+        _ => "${portions*5} g"
+    }
+}
+
+priv fn recipe_food(s:RecipeState,i:i32) -> str {
+    if !s.salad {return recipe_item(i)}
+    match i {0=>"Sourdough",1=>"Olive oil",2=>"Cherry tomatoes",3=>"Garlic",4=>"Red wine vinegar",_=>"Fresh basil"}
+}
+priv fn recipe_qty(s:RecipeState,i:i32) -> str {
+    if !s.salad { return recipe_amount(s.portions,i) }
+    match i {
+        0=>"${60*s.portions} g"
+        2=>"${150*s.portions} g"
+        4=>"${5*s.portions} ml"
+        _=>recipe_amount(s.portions,i)
+    }
+}
+priv fn recipe_update(mut s:RecipeState,id:i32,value:i32) {
+    if id==1 && s.portions>1 {s.portions-=1}
+    else if id==2 && s.portions<12 {s.portions+=1}
+    else if id>=3 && id<=8 {
+        let i=id-3
+        if recipe_checked(s,i) {s.packed-=recipe_bit(i)} else {s.packed+=recipe_bit(i)}
+    } else if id==9 {s.packed=0}
+    else if id==10 {
+        s.step=(s.step+1)%5
+        s.previous_step=s.step
+        s.shop=false
+    } else if id==11 && s.step>0 {s.step-=1; s.previous_step=s.step}
+    else if id==12 {
+        let n=s.portions
+        let ready=s.packed
+        let progress=s.previous_step
+        s.salad= !s.salad
+        s.portions=s.other_portions
+        s.packed=s.other_packed
+        s.previous_step=s.other_step
+        s.other_portions=n
+        s.other_packed=ready
+        s.other_step=progress
+        s.shop=false
+        s.step=0
+    } else if id==13 {s.shop= !s.shop}
+    else if id==14 {s.step=0}
+    else if id==15 {s.shop=false; s.step=if s.previous_step>0 {s.previous_step} else {1}}
+}
+priv fn recipe_basil(mut a:bqt.Art,x:f64,y:f64,angle:f64) {
+    let (sn,cs)=std.f64.sin_cos(angle)
+    bqt.poly(mut a,[x-14.0*cs,y-14.0*sn,x-3.0*cs-7.0*sn,y-3.0*sn+7.0*cs,x+6.0*cs-5.0*sn,y+6.0*sn+5.0*cs,x+14.0*cs,y+14.0*sn,x+5.0*cs+6.0*sn,y+5.0*sn-6.0*cs,x-4.0*cs+7.0*sn,y-4.0*sn-7.0*cs],0.0,0xff397442)
+    bqt.line(mut a,x-12.0*cs,y-12.0*sn,x+10.0*cs,y+10.0*sn,1.2,0xff97b64b)
+}
+priv fn recipe_citrus(mut a:bqt.Art,x:f64,y:f64) {
+    bqt.dot(mut a,x+1.5,y+4.0,31.0,0x4c9a511b)
+    bqt.dot(mut a,x,y,31.0,0xffefa718)
+    bqt.dot(mut a,x,y,29.0,0xfffff4c7)
+    bqt.dot(mut a,x,y,25.0,0xffffd329)
+    for i in 0..9i32 {
+        let (sn,cs)=std.f64.sin_cos(i.to_f64()*0.69813)
+        bqt.line(mut a,x,y,x+cs*24.0,y+sn*24.0,2.0,0xfffff4c7)
+        bqt.dot(mut a,x+cs*15.0-sn*5.0,y+sn*15.0+cs*5.0,2.0,0xaffff6c6)
+    }
+    bqt.dot(mut a,x,y,4.0,0xfffff4c7)
+}
+priv fn recipe_plate(mut a:bqt.Art,salad:bool) {
+    let x=244.0
+    let y=322.0
+    // Linen stripes and a folded napkin under the plate.
+    for i in 0..4i32 {
+        let v=173.0+14.0*i.to_f64()
+        bqt.poly(mut a,[0.0,v,220.0,v+147.0,220.0,v+154.0,0.0,v+7.0],0.0,0x40fffcea)
+    }
+    bqt.poly(mut a,[298.0,147.0,448.0,205.0,343.0,487.0,193.0,429.0],0.0,if salad {0xffae442e} else {0xff3d6843})
+    bqt.line(mut a,426.0,198.0,322.0,477.0,2.0,0xb8fff1c8)
+    bqt.line(mut a,435.0,202.0,332.0,482.0,4.0,0xb8fff1c8)
+    bqt.dot(mut a,x+6.0,y+11.0,156.0,0x2e7d5112)
+    bqt.dot(mut a,x,y,155.0,0xffede6d5)
+    bqt.dot(mut a,x,y-3.0,154.0,0xfffffdf1)
+    bqt.dot(mut a,x,y-3.0,147.0,RECIPE_GREEN)
+    bqt.dot(mut a,x,y-3.0,144.5,0xfffffdf1)
+    bqt.dot(mut a,x,y,125.0,0xffe8dfca)
+    bqt.dot(mut a,x,y+2.0,121.0,0xfff9ebcb)
+    bqt.dot(mut a,x,y,112.0,if salad {0xffb97337} else {0xffec9f35})
+    if salad {
+        for i in 0..48i32 {
+            let (sn,cs)=std.f64.sin_cos(i.to_f64()*2.399)
+            let d=22.0+(i%7).to_f64()*12.4
+            let u=x+cs*d
+            let v=y+sn*d
+            if i%3==0 {
+                bqt.box(mut a,u-15.0,v-15.0,32.0,28.0,7.0,0xff9f5225)
+                bqt.box(mut a,u-13.0,v-13.0,27.0,23.0,5.0,0xfff6c562)
+                bqt.dot(mut a,u-5.0,v-6.0,2.0,0xffc8833d)
+                bqt.dot(mut a,u+4.0,v+4.0,3.0,0xffc8833d)
+            } else {
+                bqt.dot(mut a,u,v,20.0,0xffaf321e)
+                bqt.dot(mut a,u-1.0,v-2.0,18.0,0xffef5031)
+                bqt.dot(mut a,u-5.0,v-6.0,9.0,0xffff6d45)
+                bqt.dot(mut a,u-9.0,v-10.0,3.0,0xfff7b89b)
+            }
+        }
+    } else {
+        for j in 0..7i32 {
+            let (vx,vy)=std.f64.sin_cos(j.to_f64()*1.047197)
+            let cx=if j==6 {x} else {x+vx*64.0}
+            let cy=if j==6 {y} else {y+vy*64.0}
+            let points:Vec<f64>=[]
+            let gleam:Vec<f64>=[]
+            for i in 0..74i32 {
+                let (sn,cs)=std.f64.sin_cos(0.38*i.to_f64()+j.to_f64())
+                let d=47.0-i.to_f64()*0.58
+                let u=cx+cs*d
+                let v=cy+sn*d*0.94
+                points.push(u)
+                points.push(v)
+                gleam.push(u)
+                gleam.push(v-1.4)
+            }
+            bqt.poly(mut a,move points,9.0,0xffd18127)
+            bqt.poly(mut a,move gleam,6.8,0xffffd76d)
+        }
+        recipe_citrus(mut a,323.0,276.0)
+        recipe_citrus(mut a,293.0,246.0)
+    }
+    for i in 0..15i32 {
+        let (sn,cs)=std.f64.sin_cos(i.to_f64()*2.399)
+        let d=11.0+(i%5).to_f64()*23.0
+        recipe_basil(mut a,x+cs*d,y+sn*d,i.to_f64()*1.73)
+        if !salad {
+            let u=x+sn*(110.0-d)
+            let v=y+cs*(110.0-d)
+            bqt.line(mut a,u,v,u+5.0,v+4.0,3.0,0xfffff5cd)
+            bqt.dot(mut a,u-8.0,v+8.0,1.8,0xff814326)
+        }
+    }
+    // Fork.
+    bqt.line(mut a,53.0,267.0,53.0,424.0,12.0,0xffcbb792)
+    bqt.line(mut a,51.0,266.0,51.0,421.0,8.0,0xfffff3d6)
+    bqt.box(mut a,38.0,246.0,27.0,36.0,13.0,0xfffff3d6)
+    for i in 0..3i32 {
+        let u=40.0+i.to_f64()*11.5
+        bqt.line(mut a,u,210.0,u,253.0,4.0,0xfffff3d6)
+    }
+}
+priv fn recipe_prep(mut a:bqt.Art,s:RecipeState) {
+    let n=recipe_ready(s)
+    desk_head(mut a,528.0,28.0,335.0,56.0,if s.shop {"Shopping list"} else {"Ingredients"},33.0,RECIPE_GREEN)
+    desk_btn(mut a,910.0,31.0,169.0,48.0,24.0,if s.shop {"All ingredients"} else {"Shopping list"},13,0xffe6ecd9,RECIPE_GREEN,17.0)
+    desk_text(mut a,529.0,87.0,365.0,33.0,if n==6 {"Everything is ready"} else if s.shop {"${6-n} left to buy"} else {"${n} of 6 ready"},17.0,RECIPE_SOFT,530.0,.Left)
+    if n>0 {desk_btn(mut a,963.0,86.0,116.0,40.0,20.0,"Clear ticks",9,0,RECIPE_SOFT,15.0)}
+    for j in 0..6i32 {
+        bqt.box(mut a,530.0+92.0*j.to_f64(),135.0,86.0,6.0,3.0,if j<n {0xff5e8b48} else {0xffe3e6d3})
+    }
+    let y=157.0
+    for i in 0..6i32 {
+        let ready=recipe_checked(s,i)
+        if ready && s.shop { continue }
+        bqt.box(mut a,530.0,y+15.0,30.0,30.0,9.0,if ready {RECIPE_GREEN} else {0xffd8dfca})
+        if ready {desk_tick(mut a,545.0,y+30.0,RECIPE_YELLOW)}
+        else {bqt.box(mut a,532.0,y+17.0,26.0,26.0,7.0,RECIPE_PAPER)}
+        desk_text(mut a,579.0,y,316.0,60.0,recipe_food(s,i),21.0,if ready {RECIPE_SOFT} else {RECIPE_GREEN},550.0,.Left)
+        desk_text(mut a,876.0,y,202.0,60.0,recipe_qty(s,i),21.0,RECIPE_GREEN,680.0,.Right)
+        if i!=5 {bqt.line(mut a,530.0,y+60.0,1077.0,y+60.0,1.0,0xffe3e6d3)}
+        bqt.hotspot(mut a,525.0,y,562.0,60.0,i+3)
+        y+=61.0
+    }
+    if n==6 && s.shop {
+        bqt.dot(mut a,804.0,285.0,53.0,RECIPE_YELLOW)
+        bqt.poly(mut a,[780.0,284.0,797.0,301.0,828.0,270.0],6.0,RECIPE_GREEN)
+        desk_btn(mut a,530.0,363.0,548.0,57.0,0.0,"Nothing left to buy",0,0,RECIPE_GREEN,25.0)
+    }
+    desk_btn(mut a,529.0,548.0,550.0,63.0,31.5,if s.previous_step==0 {"Start cooking    →"} else if s.previous_step==4 {"View finished dish"} else {"Resume step ${s.previous_step}    →"},15,RECIPE_GREEN,RECIPE_PAPER,20.0)
+}
+priv fn recipe_method(mut a:bqt.Art,s:RecipeState) {
+    let n=s.step
+    let k=if n==4 {7} else if s.salad {n+3} else {n}
+    let heading=match k {1=>"Boil the pasta",2=>"Build the sauce",3=>"Toss and serve",4=>"Toast the bread",5=>"Dress the tomatoes",6=>"Fold and rest",_=>"Dinner is ready"}
+    let first=match k {
+        1=>"Bring a large pot of salted water to a boil."
+        2=>"Warm the oil and sliced garlic on low heat."
+        3=>"Add the drained linguine to the sauce."
+        4=>"Tear the sourdough into bite-sized pieces."
+        5=>"Halve the tomatoes over a wide bowl."
+        6=>"Fold the bread into the dressed tomatoes."
+        _=>"Serve immediately while everything is fresh."
+    }
+    let second=match k {
+        1=>"Cook ${recipe_qty(s,0)} of linguine until al dente."
+        2=>"Stir in the grated zest and lemon juice."
+        3=>"Toss with ${recipe_qty(s,4)} of Parmesan."
+        4=>"Toss with half the oil in a dry skillet."
+        5=>"Add the remaining oil and all the vinegar."
+        6=>"Let it rest for 5 minutes to soak up the juices."
+        _=>"Adjust servings for your next meal."
+    }
+    let third=match k {
+        1=>"Save a cup of pasta water, then drain."
+        2=>"Take the pan off the heat."
+        3=>"Loosen with pasta water and add parsley."
+        4=>"Toast until golden, turning often."
+        5=>"Grate in the garlic and mix well."
+        6=>"Tear the basil over the top and serve."
+        _=>"Your ingredient list will stay checked."
+    }
+    desk_tag(mut a,531.0,52.0,305.0,if n==4 {"COMPLETE"} else {"METHOD    /    STEP 0${n} OF 03"},RECIPE_GREEN)
+    desk_btn(mut a,919.0,34.0,158.0,49.0,25.0,"Ingredients",14,0xffe6ecd9,RECIPE_GREEN,17.0)
+    for j in 0..3i32 {bqt.box(mut a,530.0+184.0*j.to_f64(),117.0,176.0,6.0,3.0,if j<n {RECIPE_GREEN} else {0xffe3e6d3})}
+    desk_head(mut a,529.0,162.0,551.0,72.0,move heading,40.0,RECIPE_GREEN)
+    desk_text(mut a,530.0,252.0,552.0,55.0,move first,21.0,RECIPE_GREEN,510.0,.Left)
+    desk_text(mut a,530.0,309.0,552.0,55.0,move second,21.0,RECIPE_GREEN,510.0,.Left)
+    desk_text(mut a,530.0,366.0,552.0,55.0,move third,21.0,RECIPE_GREEN,510.0,.Left)
+    desk_btn(mut a,530.0,548.0,160.0,63.0,31.5,"‹   Back",11,0xffe6ecd9,RECIPE_GREEN,19.0)
+    desk_btn(mut a,705.0,548.0,373.0,63.0,31.5,if n==4 {"Back to recipe"} else if n==3 {"Finish cooking"} else {"Next step   →"},10,RECIPE_GREEN,RECIPE_PAPER,20.0)
+}
+priv fn recipe_view(s:RecipeState) -> bqt.Node<Action> {
+    let a=bqt.art()
+    bqt.box(mut a,0.0,0.0,1120.0,644.0,0.0,RECIPE_PAPER)
+    bqt.box(mut a,0.0,0.0,489.0,644.0,0.0,if s.salad {0xffffad85} else {RECIPE_YELLOW})
+    desk_tag(mut a,34.0,38.0,228.0,if s.salad {"PANTRY    /    02"} else {"PANTRY    /    01"},RECIPE_GREEN)
+    desk_btn(mut a,276.0,24.0,180.0,47.0,24.0,if s.salad {"‹   Pasta recipe"} else {"Salad recipe   ›"},12,0x66ffffff,RECIPE_GREEN,16.0)
+    desk_head(mut a,34.0,78.0,433.0,62.0,if s.salad {"Panzanella"} else {"Lemon linguine"},39.0,RECIPE_GREEN)
+    desk_text(mut a,36.0,133.0,415.0,31.0,if s.salad {"15 min    ·    Tuscan bread salad"} else {"20 min    ·    Weeknight pasta"},17.0,RECIPE_GREEN,560.0,.Left)
+    recipe_plate(mut a,s.salad)
+    desk_head(mut a,35.0,532.0,205.0,63.0,"Servings",23.0,RECIPE_GREEN)
+    desk_btn(mut a,245.0,530.0,63.0,63.0,32.0,"−",if s.portions>1 {1} else {0},if s.portions>1 {RECIPE_GREEN} else {RECIPE_SOFT},RECIPE_PAPER,29.0)
+    desk_btn(mut a,312.0,530.0,77.0,63.0,0.0,"${s.portions}",0,0,RECIPE_GREEN,29.0)
+    desk_btn(mut a,393.0,530.0,63.0,63.0,32.0,"+",if s.portions<12 {2} else {0},if s.portions<12 {RECIPE_GREEN} else {RECIPE_SOFT},RECIPE_PAPER,29.0)
+    if s.step==0 {recipe_prep(mut a,s)} else {recipe_method(mut a,s)}
+    board(move a,1120.0,644.0,.{})
+}
+
+test "Pantry keeps independent shopping and cooking progress for each recipe" {
+    let s=RecipeState {}
+    recipe_update(mut s,15,0)
+    recipe_update(mut s,10,0)
+    recipe_update(mut s,14,0)
+    recipe_update(mut s,12,0)
+    assert s.salad && recipe_ready(s)==0 && recipe_qty(s,2)=="600 g"
+    recipe_update(mut s,3,0)
+    recipe_update(mut s,12,0)
+    recipe_update(mut s,15,0)
+    assert !s.salad && recipe_ready(s)==2 && s.step==2
+    recipe_update(mut s,12,0)
+    assert recipe_ready(s)==1 && s.step==0
+}
+test "Recipe scaling keeps half lemons and remembers checked ingredients" {
+    let s = RecipeState {}
+    recipe_update(mut s,2,0)
+    recipe_update(mut s,5,0)
+    assert recipe_amount(s.portions,2) == "1½" && recipe_ready(s) == 3
+    recipe_update(mut s,10,0)
+    recipe_update(mut s,11,0)
+    assert s.step == 0 && recipe_checked(s,2)
+    recipe_update(mut s,9,0)
+    assert recipe_ready(s) == 0
+}

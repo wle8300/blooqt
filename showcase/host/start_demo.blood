@@ -1,0 +1,32 @@
+namespace showcase
+
+// Optional entry point for a presenter starting from a specific demo.
+// The ordinary navigation action owns the page change.
+@export("ui_start_demo")
+pub fn ui_start_demo(id: u64, number: i32) -> bool {
+    if number < 1 || number > 20 { return false }
+    std.hot.try_with_box_mut<Runtime, bool>(id) { mut s =>
+        update(mut s.model,.{action: .Open {page: number-1}, value: 0})
+        s.dirty = true
+        s.model.page == number-1
+    } ?? false
+}
+
+// Navigation bypasses the hit map only for host shortcuts.
+@export("ui_navigate")
+pub fn ui_navigate(id:u64, key:i32) -> i32 {
+    std.hot.try_with_box_mut<Runtime,i32>(id) { mut s =>
+        if key==5 { return if s.model.solo {1} else {0} }
+        let action:Action=match key {1=>.Solo,2=>.PreviousApp,3=>.NextApp,4=>.Restart,_=>.Home}
+        update(mut s.model,.{action,value:0})
+        s.input=bqt.input<Action>()
+        s.dirty=true
+        if s.model.solo {1} else {0}
+    } ?? -1
+}
+
+priv fn show_window(model:State) -> bqt.Window {
+    let size=window()
+    if model.solo { size.height=644 }
+    size
+}

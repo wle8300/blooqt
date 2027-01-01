@@ -1,0 +1,232 @@
+namespace showcase
+
+// The mixer estimates visual peaks only. No microphone or audio device is opened.
+@derive(Copy,std.Json)
+priv struct MixerStrip { gain:i32=60,pan:i32=0,bass:i32=0,mid:i32=0,air:i32=0 }
+@derive(std.Json)
+priv struct MixerScene {
+    lead:MixerStrip=MixerStrip {gain:78,mid:2,air:3}
+    bass:MixerStrip=MixerStrip {gain:58,pan:-12,bass:3,air:-3}
+    keys:MixerStrip=MixerStrip {gain:43,pan:18,air:2}
+    drums:MixerStrip=MixerStrip {gain:66,bass:1}
+    master:i32=85
+    mute:u32=0
+    solo:i32 = -1
+}
+@derive(std.Json)
+priv struct MixerState {
+    mix:MixerScene=MixerScene {}
+    saved:MixerScene=MixerScene {}
+    backup:MixerScene=MixerScene {}
+    testing:bool=false
+    stored:bool=false
+    selected:i32=0
+    edit:bool=false
+}
+priv const MIXER_DARK:u32=0xff111419
+priv const MIXER_PANEL:u32=0xff222931
+priv const MIXER_STEEL:u32=0xff3a4551
+priv const MIXER_TYPE:u32=0xfff0f3f7
+priv const MIXER_DIM:u32=0xffa6b5c3
+priv const MIXER_SUN:u32=0xffffce63
+priv const MIXER_RED:u32=0xffff776a
+priv fn mixer_ink(i:i32) -> u32 {
+    match i {0=>0xff56e1ce,1=>0xff7fb9ff,2=>0xffbe9aff,_=>0xffffa673}
+}
+priv fn mixer_name(i:i32) -> str {
+    match i {0=>"Voice",1=>"Bass",2=>"Keys",_=>"Drums"}
+}
+priv fn mixer_get(p:MixerScene,i:i32) -> MixerStrip {
+    match i {0=>p.lead,1=>p.bass,2=>p.keys,_=>p.drums}
+}
+priv fn mixer_on(p:MixerScene,i:i32) -> bool {
+    (p.mute & (1u32 << i.to_u32()))==0 && (p.solo<0 || p.solo==i)
+}
+priv fn mixer_level(p:MixerScene,i:i32,right:bool) -> i32 {
+    if !mixer_on(p,i) { return 0 }
+    let c=mixer_get(p,i)
+    let tilt=if right { c.pan } else { -c.pan }
+    let balance=100+std.num.clamp(tilt,-100,0)
+    let trim=100+c.bass+c.mid+c.air
+    (c.gain*trim*balance+5000)/10000
+}
+priv fn mixer_out(p:MixerScene,right:bool) -> i32 {
+    let sum:i32=0
+    for i in 0..4i32 { sum+=mixer_level(p,i,right) }
+    (sum*p.master+150)/300
+}
+priv fn mixer_copy(p:MixerScene) -> MixerScene {
+    MixerScene {lead:p.lead,bass:p.bass,keys:p.keys,drums:p.drums,master:p.master,mute:p.mute,solo:p.solo}
+}
+priv fn mixer_update(mut s:MixerState,id:i32,value:i32) {
+    if id>=10 && id<14 { s.selected=id-10; s.edit=true; return }
+    if id>=20 && id<24 { s.mix.mute=s.mix.mute ^ (1u32 << (id-20).to_u32()); return }
+    if id>=30 && id<34 { s.mix.solo=if s.mix.solo==id-30 { -1 } else {id-30}; return }
+    if id>=40 && id<44 { s.selected=id-40 }
+    if (id>=40 && id<44) || (id>=50 && id<=54) {
+        let c=mixer_get(s.mix,s.selected)
+        let gain=std.num.clamp(value,-12,12)
+        match id {
+            50=>c.pan=std.num.clamp(value,-100,100)
+            51=>c.bass=gain
+            52=>c.mid=gain
+            53=>c.air=gain
+            54=>c=MixerStrip {gain:c.gain}
+            _=>c.gain=std.num.clamp(value,0,100)
+        }
+        match s.selected {0=>s.mix.lead=c,1=>s.mix.bass=c,2=>s.mix.keys=c,_=>s.mix.drums=c}
+        return
+    }
+    match id {
+        1=>s.mix.master=std.num.clamp(value,0,100)
+        2=>{s.edit=false}
+        3=>{s.saved=mixer_copy(s.mix);s.stored=true}
+        4=>{if s.stored {s.mix=mixer_copy(s.saved);s.testing=false}}
+        5=>{s.mix.mute=0;s.mix.solo = -1}
+        7=>{
+            if s.testing { s.mix=mixer_copy(s.backup) }
+            else {
+                s.backup=mixer_copy(s.mix)
+                let c=MixerStrip {gain:100}
+                s.mix=MixerScene {lead:c,bass:c,keys:c,drums:c,master:100}
+            }
+            s.testing=!s.testing
+            s.edit=false
+        }
+        _=>{}
+    }
+}
+
+priv fn mixer_strip(mut a:bqt.Art,s:MixerState,i:i32) {
+    let x=20.0+180.0*i.to_f64()
+    let color=mixer_ink(i)
+    let c=mixer_get(s.mix,i)
+    let on=mixer_on(s.mix,i)
+    let mute=(s.mix.mute & (1u32<<i.to_u32()))!=0
+    let solo=s.mix.solo==i
+    bqt.box(mut a,x,86.0,170.0,537.0,13.0,if i==s.selected {0xff2c3741} else {MIXER_PANEL})
+    bqt.box(mut a,x+15.0,88.0,140.0,3.0,1.5,color)
+    let title=mixer_name(i)
+    sys_t(mut a,x+14.0,124.0,138.0,"0${i+1}   ${title}",18.0,650.0,color)
+    sys_r(mut a,x+126.0,124.0,29.0,"›",23.0,650.0,color)
+    bqt.hotspot(mut a,x+4.0,95.0,162.0,53.0,10+i)
+    bqt.box(mut a,x+14.0,154.0,142.0,50.0,6.0,MIXER_DARK)
+    for k in 0..31i32 {
+        let f=k.to_f64()*0.25
+        let sample=std.f64.abs(std.f64.sin(f*(i+1).to_f64())*std.f64.cos(f*0.6+i.to_f64()))
+        let amp=if on { 1.0+sample*c.gain.to_f64()*0.18 } else {1.0}
+        let u=x+23.0+k.to_f64()*4.1
+        bqt.line(mut a,u,179.0-amp,u,179.0+amp,2.5,if on { color } else { MIXER_STEEL })
+    }
+    bqt.box(mut a,x+18.0,219.0,88.0,185.0,7.0,0xff12191f)
+    for j in 0..2i32 {
+        let n=mixer_level(s.mix,i,j==1)
+        for k in 0..25i32 {
+            let y=393.0-6.7*k.to_f64()
+            let ink:u32=if n<(k+1)*4 { 0xff2a343e } else if k>22 { MIXER_RED } else if k>19 { MIXER_SUN } else { color }
+            bqt.box(mut a,x+25.0+39.0*j.to_f64(),y,35.0,4.5,0.8,ink)
+        }
+    }
+    for k in 0..5i32 {
+        let y=231.0+40.0*k.to_f64()
+        bqt.line(mut a,x+111.0,y,x+117.0,y,1.0,0xff6c7b87)
+        sys_r(mut a,x+117.0,y,36.0,"${100-k*25}",12.0,550.0,MIXER_DIM)
+    }
+    sys_c(mut a,x,439.0,170.0,"${c.gain}%",28.0,650.0,if on {MIXER_TYPE} else {MIXER_DIM})
+    sys_slider(mut a,x+21.0,478.0,128.0,40+i,0,100,c.gain,color,MIXER_DARK)
+    let pan=if c.pan==0 { "Center" } else if c.pan<0 { "L ${-c.pan}" } else { "R ${c.pan}" }
+    sys_c(mut a,x,517.0,170.0,"Pan    ${pan}",14.0,550.0,MIXER_DIM)
+    sys_btn(mut a,x+12.0,551.0,69.0,52.0,"Mute",20+i,if mute { MIXER_RED } else { MIXER_STEEL },if mute { MIXER_DARK } else { MIXER_TYPE })
+    sys_btn(mut a,x+88.0,551.0,69.0,52.0,"Solo",30+i,if solo { MIXER_SUN } else { MIXER_STEEL },if solo { MIXER_DARK } else { MIXER_TYPE })
+}
+
+priv fn mixer_master(mut a:bqt.Art,s:MixerState) {
+    let l=mixer_out(s.mix,false)
+    let r=mixer_out(s.mix,true)
+    let peak=if l>r {l} else {r}
+    let ink:u32=if peak>100 { MIXER_RED } else { MIXER_SUN }
+    sys_tag(mut a,780.0,122.0,160.0,"STEREO BUS",MIXER_DIM)
+    sys_r(mut a,912.0,122.0,157.0,if peak>100 { "CLIPPING" } else if peak==0 {"SILENT"} else {"IN RANGE"},15.0,700.0,ink)
+    bqt.box(mut a,774.0,153.0,304.0,190.0,10.0,0xffeadab3)
+    for k in 0..=40i32 {
+        let angle=(k.to_f64()-20.0)*0.039
+        let (dx,dy)=std.f64.sin_cos(angle)
+        let th=if k%5==0 {19.0} else {8.0}
+        bqt.line(mut a,926.0+dx*174.0,349.0-dy*174.0,926.0+dx*(174.0-th),349.0-dy*(174.0-th),
+            if k%5==0 {2.0} else {1.0},if k>=30 {0xffb63924} else {0xff484033})
+    }
+    sys_t(mut a,790.0,247.0,38.0,"0",14.0,600.0,MIXER_DARK)
+    sys_r(mut a,993.0,247.0,69.0,"133",14.0,600.0,0xffb63924)
+    sys_t(mut a,791.0,309.0,114.0,"${peak}%",30.0,650.0,0xff453d30)
+    let angle=std.num.clamp(peak.to_f64()/133.0,0.0,1.0)*1.56-0.78
+    let (dx,dy)=std.f64.sin_cos(angle)
+    bqt.line(mut a,926.0,321.0,926.0+dx*167.0,349.0-dy*167.0,2.5,0xffbc4729)
+    bqt.dot(mut a,926.0,321.0,11.0,0xff473d30)
+    bqt.dot(mut a,926.0,321.0,5.0,0xffaa956e)
+    sys_t(mut a,778.0,371.0,127.0,"L   ${l}%",17.0,600.0,MIXER_TYPE)
+    sys_r(mut a,918.0,371.0,151.0,"R   ${r}%",17.0,600.0,MIXER_TYPE)
+    sys_t(mut a,779.0,418.0,123.0,"Master",20.0,650.0,MIXER_TYPE)
+    sys_r(mut a,900.0,418.0,171.0,"${s.mix.master}%",22.0,650.0,ink)
+    sys_slider(mut a,787.0,456.0,278.0,1,0,100,s.mix.master,ink,MIXER_STEEL)
+    sys_btn(mut a,777.0,492.0,296.0,46.0,"Clear mute and solo",5,MIXER_STEEL,MIXER_TYPE)
+    sys_btn(mut a,777.0,551.0,296.0,52.0,if s.testing { "Restore previous mix" } else { "Test overload" },7,
+        if s.testing {MIXER_SUN} else {0xff4c3336},if s.testing {MIXER_DARK} else {0xffffa696})
+}
+priv fn mixer_edit(mut a:bqt.Art,s:MixerState) {
+    let c=mixer_get(s.mix,s.selected)
+    let ink=mixer_ink(s.selected)
+    sys_t(mut a,777.0,123.0,165.0,mixer_name(s.selected),24.0,650.0,ink)
+    sys_btn(mut a,957.0,102.0,117.0,43.0,"Master  ›",2,MIXER_STEEL,MIXER_TYPE)
+    bqt.box(mut a,777.0,164.0,296.0,94.0,8.0,MIXER_DARK)
+    bqt.line(mut a,788.0,211.0,1062.0,211.0,1.0,MIXER_STEEL)
+    let trend:Vec<f64>=[]
+    for i in 0..=50i32 {
+        let t=i.to_f64()/50.0
+        let amp=c.bass.to_f64()*(1.0-t)*(1.0-t)+2.0*t*(1.0-t)*c.mid.to_f64()+t*t*c.air.to_f64()
+        trend.push(789.0+t*273.0)
+        trend.push(211.0-amp*3.0)
+    }
+    bqt.poly(mut a,move trend,3.0,ink)
+    let vals:[i32;4]=[c.pan,c.bass,c.mid,c.air]
+    for j in 0..4i32 {
+        let name=match j {0=>"Pan",1=>"Low",2=>"Mid",_=>"High"}
+        let top=if j==0 {100} else {12}
+        let y=294.0+69.0*j.to_f64()
+        let n=vals[j.to_u64()]
+        sys_t(mut a,780.0,y,180.0,name,17.0,600.0,MIXER_TYPE)
+        sys_r(mut a,943.0,y,124.0,if j==0 {"${n}"} else {"${n} dB"},16.0,600.0,ink)
+        sys_slider(mut a,790.0,y+30.0,268.0,j+50,-top,top,n,ink,MIXER_STEEL)
+    }
+    sys_btn(mut a,777.0,555.0,296.0,48.0,"Center pan and reset EQ",54,MIXER_STEEL,MIXER_TYPE)
+}
+priv fn mixer_view(s:MixerState) -> bqt.Node<Action> {
+    let a=bqt.art()
+    bqt.box(mut a,0.0,0.0,1120.0,644.0,0.0,MIXER_DARK)
+    sys_t(mut a,25.0,43.0,274.0,"Studio 04",28.0,650.0,MIXER_TYPE)
+    sys_tag(mut a,196.0,45.0,405.0,"MIX PREVIEW   /   VISUAL METERING",MIXER_DIM)
+    sys_btn(mut a,596.0,21.0,140.0,43.0,"Master bus",2,if s.edit {MIXER_PANEL} else {MIXER_STEEL},MIXER_TYPE)
+    sys_btn(mut a,753.0,21.0,164.0,43.0,if s.stored {"Update scene"} else {"Save scene"},3,0xffc9e1ed,MIXER_DARK)
+    if s.stored { sys_btn(mut a,928.0,21.0,170.0,43.0,"Recall scene",4,MIXER_STEEL,MIXER_TYPE) }
+    else { sys_c(mut a,928.0,44.0,170.0,"No saved scene",14.0,500.0,MIXER_DIM) }
+    for i in 0..4i32 { mixer_strip(mut a,s,i) }
+    bqt.box(mut a,752.0,86.0,346.0,537.0,14.0,0xff20242b)
+    if s.edit { mixer_edit(mut a,s) } else { mixer_master(mut a,s) }
+    board(move a,1120.0,644.0,.{})
+}
+
+test "mixer overload restores pan and gain, including a soloed channel" {
+    let s=MixerState {}
+    mixer_update(mut s,12,0)
+    mixer_update(mut s,50,100)
+    mixer_update(mut s,32,0)
+    assert mixer_out(s.mix,false)==0 && mixer_out(s.mix,true)>0
+    mixer_update(mut s,3,0)
+    mixer_update(mut s,7,0)
+    assert mixer_out(s.mix,false)>100
+    mixer_update(mut s,7,0)
+    assert s.mix.keys.pan==100 && s.mix.solo==2
+    mixer_update(mut s,22,0)
+    assert mixer_out(s.mix,true)==0
+    mixer_update(mut s,4,0)
+    assert mixer_out(s.mix,true)>0
+}

@@ -1,0 +1,112 @@
+namespace bqt
+
+priv fn fraction(range: Range) -> f64 {
+    if range.high <= range.low { return 0.0 }
+    let low = range.low.to_f64()
+    std.num.clamp((range.value.to_f64() - low)/(range.high.to_f64() - low), 0.0, 1.0)
+}
+
+priv fn paint_progress(mut g: Graphics, box: Rect, scale: f64, t: f64, accent: u32) {
+    let h = std.f64.min(box.h, 8.0*scale)
+    let track = centered(box, box.w, h)
+    fill(mut g, track, 0xff36424f, h/2.0)
+    fill(mut g, rect(track.x, track.y, track.w*t, h), accent, h/2.0)
+}
+
+priv fn paint_slider<M: Copy>(mut g: Graphics, mut ui: Input<M>, box: Rect, scale: f64,
+                              range: Range, action: M, accent: u32, spec: Transition) {
+    if box.w <= 0.0 || box.h <= 0.0 || range.high <= range.low { return }
+    let pad = std.f64.min(12.0*scale, std.f64.min(box.w/4.0, box.h/2.0))
+    let light = register(mut ui, Hit {box, mode: .Slide, action, range, padding: pad,
+                                      target: range.value, enabled: true})
+    let track = centered(box, box.w-2.0*pad, box.h)
+    let direct = ui.cursors.pressed == ui.controls.len().to_i32()-1
+    let t = tween(mut ui.timeline, spec, fraction(range), direct)
+    paint_progress(mut g, track, scale, t, accent)
+    let x = track.x + track.w*t
+    let y = box.y + box.h/2.0
+    if light is .Focus | .Pressed | .Hover {
+        circle(mut g, x, y, pad*1.6, if light is .Focus { 0xfff3f7fa } else { 0xff485767 })
+    }
+    circle(mut g, x, y, pad, accent)
+    circle(mut g, x, y, pad*0.38, 0xff13212c)
+}
+
+priv fn paint_segments<M: Copy>(mut g: Graphics, mut ui: Input<M>, box: Rect, scale: f64,
+                                labels: Vec<str>, selected: i32, action: M, accent: u32) {
+    if labels.is_empty() || box.h <= 0.0 || box.w <= 0.0 { return }
+    let w = box.w/labels.len().to_f64()
+    let pad = std.f64.min(4.0*scale, std.f64.min(w, box.h)/5.0)
+    fill(mut g, box, 0xff0d151d, 14.0*scale)
+    for i in 0..labels.len() {
+        let slot = rect(box.x+i.to_f64()*w, box.y, w, box.h)
+        let on = i.to_i32() == selected
+        let light = register(mut ui, Hit {box: slot, action, mode: .Activate, target: i.to_i32(),
+            range: Range {value: selected, high: labels.len().to_i32()-1}, enabled: true})
+        if light is .Focus {
+            fill(mut g, slot, 0xfff2f6fa, 13.0*scale)
+        }
+        let color = if on { accent } else if light is .Normal { 0 } else { face(light) }
+        fill(mut g, centered(slot, w-2.0*pad, box.h-2.0*pad), color, 10.0*scale)
+        label(mut g, slot, labels[i], Font {size: 17.0, align: .Center, weight: 600.0,
+              ink: if on { 0xff10232a } else { 0xffc3ced9 }}, scale)
+    }
+}
+
+priv fn paint_checkbox<M: Copy>(mut g: Graphics, mut ui: Input<M>, box: Rect, scale: f64,
+                                title: str, checked: bool, action: M, accent: u32) {
+    if box.w <= 0.0 || box.h <= 0.0 { return }
+    let light = register(mut ui, Hit {box, mode: .Activate, action, enabled: true,
+        range: Range {value: 0, high: 1}, target: if checked { 0 } else { 1 }})
+    let size = std.f64.min(25.0*scale, std.f64.min(box.h, box.w))
+    let y = box.y + (box.h-size)/2.0
+    let r = rect(box.x, y, size, size)
+    if light is .Focus | .Pressed | .Hover {
+        fill(mut g, centered(r, size*1.36, size*1.36),
+             if light is .Focus { 0xfff2f6fa } else { face(light) }, 10.0*scale)
+    }
+    fill(mut g, r, if checked { accent } else { 0xff7f91a4 }, 6.0*scale)
+    if checked {
+        let x = box.x
+        stroke(mut g, x+size*0.23, y+size*0.50, x+size*0.43, y+size*0.70, size*0.11, 0xff10232a)
+        stroke(mut g, x+size*0.43, y+size*0.70, x+size*0.78, y+size*0.30, size*0.11, 0xff10232a)
+    } else {
+        fill(mut g, centered(r, size*0.84, size*0.84), 0xff16202a, 4.0*scale)
+    }
+    let margin = size+14.0*scale
+    if box.w > margin {
+        label(mut g, rect(box.x+margin, box.y, box.w-margin, box.h), title, Font {size: 19.0}, scale)
+    }
+}
+
+priv fn paint_badge(mut g: Graphics, box: Rect, scale: f64, title: str, accent: u32) {
+    let h = std.f64.min(34.0*scale, box.h)
+    fill(mut g, centered(box, box.w, h), (accent & 0x00ffffff) | 0x20000000, h/2.0)
+    label(mut g, box, title, Font {size: 16.0, weight: 600.0, ink: accent, align: .Center}, scale)
+}
+
+priv fn paint_sparkline(mut g: Graphics, box: Rect, scale: f64, points: Vec<f64>, grid: bool, accent: u32) {
+    if points.len() < 2 || box.w <= 0.0 || box.h <= 0.0 { return }
+    if grid {
+        for i in 0..=8 {
+            let x = box.x + box.w*i.to_f64()/8.0
+            let y = box.y + box.h*i.to_f64()/8.0
+            stroke(mut g, x, box.y, x, box.y+box.h, scale, 0xff24313d)
+            stroke(mut g, box.x, y, box.x+box.w, y, scale,
+                   if i == 4 { 0xff455665 } else { 0xff24313d })
+        }
+    }
+    // Use one path so joins and antialiasing stay continuous at each sample.
+    let dx = box.w/(points.len()-1).to_f64()
+    let x = box.x
+    let y = box.y + box.h * 0.5 * (1.0 - std.num.clamp(points[0], -1.0, 1.0))
+    for i in 1..points.len() {
+        let end_x = box.x + i.to_f64()*dx
+        let end_y = box.y + box.h * 0.5 * (1.0 - std.num.clamp(points[i], -1.0, 1.0))
+        g.ops.push(Op {kind: if i == 1 { 7 } else { 8 }, x, y, w: x, h: y,
+                       a: end_x, b: end_y, c: end_x, d: end_y})
+        x = end_x
+        y = end_y
+    }
+    g.ops.push(Op {kind: 9, ink: accent, a: 3.4*scale})
+}

@@ -1,0 +1,107 @@
+namespace bqt
+
+priv fn pair(a: i32, b: i32, n: i32) -> Node<i32> {
+    row<i32>([
+        retain<i32>(text<i32>(if n == 0 { "°" } else { "0°C" }, .{}, .{}), a, n),
+        retain<i32>(button<i32>("Set",3,0xffaabbcc,.{}), b, 0),
+    ], .{})
+}
+
+test "retained subtree rebases UTF-8 and replays live controls after an earlier label changes" {
+    let ui = input<i32>()
+    let _ = frame_at(mut ui,pair(1,2,0),0.0,true)
+    assert work(ui,0) == 3 && work(ui,2) == 2 && work(ui,4) == 2
+    let next = frame_at(mut ui,pair(1,2,1),10.0,true)
+    assert work(ui,0) == 2 && work(ui,1) == 1 && work(ui,3) == 3
+    assert bqt.scope(ui,1,0) == 2.0 && bqt.scope(ui,1,1) == 1.0 && bqt.scope(ui,1,2) == 4.0
+    assert bqt.scope(ui,1,7) == 1.0 && bqt.scope(ui,2,0) == -1.0
+    assert next.text == "0°CSet" && next.ops[3].offset == 4
+    let _ = route(mut ui,1,300.0,40.0)
+    let _ = frame_at(mut ui,pair(1,2,1),20.0,true)
+    assert bqt.scope(ui,0,7) == 1.0 && bqt.scope(ui,1,7) == 0.0
+    assert sent(route(mut ui,3,300.0,40.0),3,1)
+    let _ = frame_at(mut ui,pair(1,2,1),30.0,true)
+    assert work(ui,1) == 1
+    let _ = frame_at(mut ui,pair(1,2,1),40.0,true)
+    assert work(ui,1) == 2
+    let _ = route(mut ui,7,0.0,0.0)
+    let _ = frame_at(mut ui,pair(1,2,1),50.0,true)
+    assert bqt.scope(ui,1,7) == 0.0
+}
+
+test "key collisions, reorders, geometry and full layout mode never reuse a stale scope" {
+    let ui = input<i32>()
+    let _ = frame_at(mut ui,pair(1,2,0),0.0,true)
+    let _ = frame_at(mut ui,pair(2,1,0),1.0,true)
+    assert work(ui,1) == 0
+    let _ = frame_at(mut ui,pair(2,2,0),2.0,true)
+    let _ = frame_at(mut ui,pair(2,2,0),3.0,true)
+    assert work(ui,1) == 0
+    let _ = frame_at(mut ui,pair(1,2,0),4.0,true)
+    let _ = frame_at(mut ui,pair(1,2,0),5.0,true)
+    assert work(ui,1) == 2
+    let _ = render(mut ui,pair(1,2,0),.{title: "", width: 400, height: 80},420.0,80.0)
+    assert work(ui,1) == 0 && bqt.scope(ui,1,3) == 210.0
+    incremental(mut ui,false)
+    let _ = frame_at(mut ui,pair(1,2,0),6.0,true)
+    let _ = frame_at(mut ui,pair(1,2,0),7.0,true)
+    assert work(ui,0) == 3 && work(ui,1) == 0 && work(ui,2) == 2
+    incremental(mut ui,true)
+    let _ = frame_at(mut ui,pair(1,2,0),8.0,true)
+    assert work(ui,1) == 0
+}
+
+priv fn meters(n: i32) -> Node<i32> {
+    row<i32>([
+        retain<i32>(meter(n),1,n),
+        retain<i32>(space<i32>(background: 0xaabbccdd),2,0),
+    ], .{})
+}
+
+test "a settled cached track can animate again and retarget without invalidating siblings" {
+    let ui = input<i32>()
+    let _ = frame_at(mut ui,meters(25),0.0,true)
+    let _ = frame_at(mut ui,meters(25),50.0,true)
+    let _ = frame_at(mut ui,meters(25),100.0,true)
+    assert work(ui,1) == 2
+    let _ = frame_at(mut ui,meters(75),200.0,true)
+    let mid = frame_at(mut ui,meters(75),300.0,true)
+    assert mid.ops[1].w == 100.0 && animating(ui) && work(ui,1) == 1
+    let changed = frame_at(mut ui,meters(25),350.0,true)
+    assert changed.ops[1].w == 125.0 && animating(ui) && work(ui,1) == 1
+    let end = frame_at(mut ui,meters(25),550.0,true)
+    assert end.ops[1].w == 50.0 && !animating(ui) && work(ui,1) == 1
+    let _ = frame_at(mut ui,meters(25),600.0,true)
+    assert work(ui,1) == 2
+    let _ = frame_at(mut ui,meters(75),610.0,false)
+    assert work(ui,1) == 0 && !animating(ui)
+}
+
+priv fn entering_child() -> Node<i32> {
+    let child = retain<i32>(button<i32>("Go",1,0xff123456,.{}),1,0)
+    enter<i32>(move child,key: 9,duration_ms: 100,easing: .Linear)
+}
+
+test "a retained child cannot replay stale alpha during an ancestor fade" {
+    let ui = input<i32>()
+    let _ = frame_at(mut ui,entering_child(),0.0,true)
+    let mid = frame_at(mut ui,entering_child(),50.0,true)
+    assert work(ui,1) == 0 && mid.ops[0].ink == 0x80123456
+    let end = frame_at(mut ui,entering_child(),100.0,true)
+    assert work(ui,1) == 0 && end.ops[0].ink == 0xff123456
+    let stable = frame_at(mut ui,entering_child(),150.0,true)
+    assert work(ui,1) == 1 && stable.ops[0].ink == end.ops[0].ink
+}
+
+test "arrow repeats at limits deliver neither events nor redraws" {
+    let ui = input<i32>()
+    let _ = frame_at(mut ui,fader(0),0.0,false)
+    let _ = route(mut ui,7,0.0,0.0)
+    let low = route(mut ui,10,0.0,0.0)
+    assert low.status == 0 && low.event.is_none()
+    assert sent(route(mut ui,11,0.0,0.0),5,1)
+    let _ = frame_at(mut ui,fader(100),1.0,false)
+    let high = route(mut ui,11,0.0,0.0)
+    assert high.status == 0 && high.event.is_none()
+    assert sent(route(mut ui,10,0.0,0.0),5,99)
+}

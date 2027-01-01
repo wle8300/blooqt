@@ -1,0 +1,171 @@
+namespace bqt
+
+@derive(Copy)
+priv enum Mode { Activate, Repeat, Drag, Slide, Brush }
+
+@derive(Copy)
+priv struct Hit<M: Copy> {
+    box: Rect, mode: Mode, action: M, range: Range, target: i32, enabled: bool
+    padding: f64 = 0.0
+}
+
+@derive(Copy, Eq)
+priv struct Cursors {
+    pressed: i32 = -1
+    hover: i32 = -1
+    focus: i32 = -1
+}
+
+pub struct Input<M: Copy> {
+    priv controls: Vec<Hit<M>>
+    priv painting: bool = false
+    priv cursors: Cursors
+    priv timeline: Timeline
+    priv scene: Retained<M>
+    priv faces: Faces
+}
+
+pub fn input<M: Copy>() -> Input<M> {
+    Input { controls: [], cursors: Cursors {}, timeline: timeline(),
+            scene: retained<M>(), faces: Faces {entries: []} }
+}
+
+@derive(Copy)
+pub struct Event<M: Copy> { action: M, value: i32 }
+@derive(Copy)
+pub struct Response<M: Copy> { event: Option<Event<M>>, status: i32 }
+
+priv fn reply<M: Copy>(event: Option<Event<M>>, status: i32) -> Response<M> {
+    Response { event, status }
+}
+
+// A dead zone below the instrument prevents jumps across the gap.
+priv fn angle_value(r: Rect, range: Range, x: f64, y: f64, initial: bool) -> Option<i32> {
+    let dx = (x - r.x)/r.w - 0.5
+    let dy = (y - r.y)/r.h - 0.487
+    let d = dx*dx + dy*dy
+    if d < 0.0484 || (initial && d > 0.2601) { return .None }
+    let fraction = 0.5 + std.f64.atan2(dx, -dy) / 4.39822971502571
+    if fraction < -0.04 || fraction > 1.04 { return .None }
+    let bounded = std.num.clamp(fraction, 0.0, 1.0)
+    .Some(range.low + std.f64.round(bounded * (range.high - range.low).to_f64()).to_i32())
+}
+
+priv fn pick<M: Copy>(items: Vec<Hit<M>>, x: f64, y: f64) -> i32 {
+    for i in 0..items.len() {
+        let id = items.len() - 1 - i
+        let h = items[id]
+        if !h.enabled || !contains(h.box, x, y) { continue }
+        if h.mode is .Drag && angle_value(h.box, h.range, x, y, true).is_none() { continue }
+        return id.to_i32()
+    }
+    -1
+}
+
+priv fn send<M: Copy>(h: Hit<M>, value: i32, status: i32) -> Response<M> {
+    reply<M>(.Some(Event {action: h.action, value}), status)
+}
+
+priv fn slide_value<M: Copy>(h: Hit<M>, x: f64) -> i32 {
+    let width = h.box.w - 2.0*h.padding
+    if width <= 0.0 { return h.range.value }
+    let t = std.num.clamp((x - h.box.x - h.padding) / width, 0.0, 1.0)
+    let low = h.range.low.to_f64()
+    (low + std.f64.round(t * (h.range.high.to_f64() - low))).to_i32()
+}
+
+/// 1..6 pointer down, move, up, cancel, repeat, hover. 7..11 tab, backtab,
+/// activate, decrement, increment. Return 2 arms the native repeat timer.
+pub fn route<M: Copy>(mut state: Input<M>, kind: i32, x: f64, y: f64) -> Response<M> {
+    state.timeline.patch = .Idle
+    let count = state.controls.len().to_i32()
+    let cursor = state.cursors
+    if kind==4 || kind==1 { state.painting=false }
+    if kind == 4 {
+        state.cursors.pressed = -1
+        state.cursors.hover = -1
+        return reply<M>(.None, 1)
+    }
+    if count == 0 { return reply<M>(.None, 0) }
+    if kind == 7 || kind == 8 {
+        let index = cursor.focus
+        for _ in 0..count {
+            if kind == 7 { index = (index + 1) % count }
+            else { index = if index <= 0 { count - 1 } else { index - 1 } }
+            if state.controls[index.to_u64()].enabled {
+                state.cursors.focus = index
+                return reply<M>(.None, 1)
+            }
+        }
+        return reply<M>(.None, 0)
+    }
+    if kind >= 9 && kind <= 11 && cursor.focus >= 0 && cursor.focus < count {
+        let h = state.controls[cursor.focus.to_u64()].clone()
+        if !h.enabled { return reply<M>(.None, 0) }
+        if h.mode is .Drag | .Slide {
+            if kind == 9 { return reply<M>(.None, 0) }
+            let v = std.num.clamp(h.range.value, h.range.low, h.range.high)
+            if kind == 10 && v > h.range.low { return send(h, v - 1, 1) }
+            if kind == 11 && v < h.range.high { return send(h, v + 1, 1) }
+            // Already at this limit, with keyboard focus unchanged.
+            return reply<M>(.None, 0)
+        }
+        if kind == 9 { return send(h, h.target, 1) }
+        return reply<M>(.None, 0)
+    }
+    let at = pick(state.controls, x, y)
+    if kind == 1 || kind == 6 {
+        state.cursors.hover = at
+        if kind == 6 { return reply<M>(.None, if cursor.hover != at { 1 } else { 0 }) }
+        state.cursors.focus = -1
+        state.cursors.pressed = at
+        if at < 0 { return reply<M>(.None, 1) }
+        let h = state.controls[at.to_u64()].clone()
+        if h.mode is .Brush { state.painting=true
+            return send(h,1,1) }
+        if h.mode is .Slide { return send(h, slide_value(h, x), 1) }
+        if h.mode is .Drag {
+            return send(h, angle_value(h.box, h.range, x, y, true) ?? h.range.value, 1)
+        }
+        return reply<M>(.None, if h.mode is .Repeat { 2 } else { 1 })
+    }
+    // An undo control may appear during a stroke. Resolve the new cell from
+    // its position each time, independent of changes to earlier hit indices.
+    if state.painting && (kind==2 || kind==3) {
+        state.cursors.hover=at
+        if kind==3 { state.painting=false
+            state.cursors.pressed = -1 }
+        if at>=0 {
+            let cell=state.controls[at.to_u64()].clone()
+            if cell.mode is .Brush { return send(cell,2,1) }
+        }
+        return reply<M>(.None,1)
+    }
+    if cursor.pressed < 0 || cursor.pressed >= count { return reply<M>(.None, 0) }
+    let h = state.controls[cursor.pressed.to_u64()].clone()
+    if kind == 3 {
+        state.cursors.pressed = -1
+        state.cursors.hover = at
+        if h.enabled && at == cursor.pressed && !(h.mode is .Drag | .Slide) {
+            return send(h, h.target, 1)
+        }
+        return reply<M>(.None, 1)
+    }
+    if kind == 2 {
+        state.cursors.hover = at
+        if h.mode is .Slide {
+            let n = slide_value(h, x)
+            if n != h.range.value { return send(h, n, 1) }
+        }
+        if h.mode is .Drag {
+            if angle_value(h.box, h.range, x, y, false) is .Some(n) && n != h.range.value {
+                return send(h, n, 1)
+            }
+        }
+        return reply<M>(.None, if cursor.hover != at { 1 } else { 0 })
+    }
+    if kind == 5 && h.mode is .Repeat && h.enabled && cursor.hover == cursor.pressed {
+        return send(h, h.target, 1)
+    }
+    reply<M>(.None, 0)
+}

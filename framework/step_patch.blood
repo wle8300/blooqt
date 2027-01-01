@@ -1,0 +1,43 @@
+namespace bqt
+
+@derive(Copy)
+pub struct StepDelta { index: i32, ink: u32 }
+
+@derive(Copy)
+priv struct StepRun {
+    first: i32
+    control: i32
+    low: i32
+    count: i32
+    accent: u32
+    level: f64
+}
+
+priv fn step_ink(light: Light, accent: u32, level: f64, n: i32) -> u32 {
+    if light is .Pressed | .Focus { return 0xfff1faff }
+    let base: u32 = if light is .Hover { 0xff586a7b } else { 0xff394956 }
+    tint(base,accent,level - n.to_f64() + 1.0)
+}
+
+/// Advance an unchanged view after set_time. The host must still hold the last
+/// frame at the same size and apply every returned ink to its zero-based op.
+/// None requires a normal render. Some may contain zero through 128 changes.
+pub fn step_patch<M: Copy + std.Storable>(mut ui: Input<M>) -> Option<Vec<StepDelta>> {
+    let .Steps {run} = ui.timeline.patch else { return .None }
+    let key = ui.timeline.running
+    if key <= 0 || ui.timeline.conflicts != 0 { return .None }
+    let .Some(track) = ui.timeline.current.lookup(key) else { return .None }
+    let level = sample(track,ui.timeline.ms)
+    let changes: Vec<StepDelta> = []
+    for i in 0..run.count {
+        let light = light_at(ui.cursors,run.control+i)
+        let n = run.low+i+1
+        let ink = step_ink(light,run.accent,level,n)
+        if ink != step_ink(light,run.accent,run.level,n) {
+            changes.push(StepDelta {index: run.first+i, ink})
+        }
+    }
+    run.level = level
+    finish_patch(mut ui,track,.Steps {run},changes.len())
+    .Some(move changes)
+}

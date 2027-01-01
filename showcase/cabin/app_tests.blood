@@ -1,0 +1,53 @@
+namespace cabin
+
+priv fn after_event(before: State, action: Action, value: i32) -> State {
+    let next = before
+    update(mut next, bqt.Event<Action> { action, value })
+    next
+}
+
+test "the initial cabin settings are in range" {
+    let s = State {}
+    assert LOW <= s.driver && s.driver <= HIGH
+    assert LOW <= s.passenger && s.passenger <= HIGH
+    assert 0 <= s.fan && s.fan <= LEVELS
+    assert !s.synced || s.driver == s.passenger
+}
+
+test "each control changes exactly its intended fields from every legal state" {
+    for driver in LOW..=HIGH {
+        for passenger in LOW..=HIGH {
+            for synced in [false, true] {
+                if synced && driver != passenger { continue }
+                for fan in 0..=LEVELS {
+                    let s = State { driver, passenger, synced, fan }
+                    let toggled = State { synced: !synced, passenger: driver, ..s }
+                    // Vary the payload because Sync must ignore it.
+                    assert after_event(s, .Sync, fan) == toggled
+
+                    for t in LOW..=HIGH {
+                        let both = State { driver: t, passenger: t, ..s }
+                        let left = if synced { both } else { State { driver: t, ..s } }
+                        let right = if synced { both } else { State { passenger: t, ..s } }
+                        assert after_event(s, .Driver, t) == left
+                        assert after_event(s, .Passenger, t) == right
+                        if t == LOW || t == HIGH {
+                            let excess = if t == LOW { std.i32.MIN } else { std.i32.MAX }
+                            assert after_event(s, .Driver, excess) == left
+                            assert after_event(s, .Passenger, excess) == right
+                        }
+                    }
+
+                    for level in 0..=LEVELS {
+                        let expected = State { fan: level, ..s }
+                        assert after_event(s, .Fan, level) == expected
+                        if level == 0 || level == LEVELS {
+                            let excess = if level == 0 { std.i32.MIN } else { std.i32.MAX }
+                            assert after_event(s, .Fan, excess) == expected
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

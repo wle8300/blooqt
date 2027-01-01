@@ -1,0 +1,15 @@
+# Generated builds, local runtime state and platform metadata
+build/
+.cache/
+*.app/
+*.dSYM/
+*.o
+*.a
+*.dylib
+*.zip
+*.log
+bloodqt-workspace-*.json
+.env
+.env.*
+.DS_Store
+._*

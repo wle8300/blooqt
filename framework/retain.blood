@@ -1,0 +1,209 @@
+namespace bqt
+
+/// Opt a subtree into reuse. Supply a unique positive key and change revision
+/// whenever any model input used by its content, controls or styling changes.
+/// Only the outermost retained scope participates in a nested tree.
+pub fn retain<M: Copy + std.Storable>(move child: Node<M>, key: i32, revision: i32) -> Node<M> {
+    child.cache_key = key
+    child.revision = revision
+    move child
+}
+
+priv struct Snapshot<M: Copy> {
+    key: i32
+    revision: i32
+    box: Rect
+    scale: f64
+    motion: bool
+    cursor: Cursors
+    first: u64
+    hits: Vec<Hit<M>>
+    ops: Vec<Op>
+    text_at: i32
+    text: str
+    tracks: Vec<i32>
+}
+
+@derive(Copy)
+priv struct Region {
+    key: i32
+    begin: u64
+    end: u64
+    box: Rect
+    reused: bool
+}
+
+priv struct Retained<M: Copy> {
+    enabled: bool = true
+    eligible: bool = false
+    inside: bool = false
+    entering: bool = false
+    visited: i32 = 0
+    reused: i32 = 0
+    copied: i32 = 0
+    total: i32 = 0
+    hint: u64 = 0
+    order: Vec<i32>
+    next: Vec<i32>
+    slots: Vec<Snapshot<M>>
+    regions: Vec<Region>
+}
+
+priv fn retained<M: Copy>() -> Retained<M> {
+    Retained { order: [], next: [], slots: [], regions: [] }
+}
+
+pub fn incremental<M: Copy + std.Storable>(mut ui: Input<M>, enabled: bool) {
+    ui.scene.enabled = enabled
+    if !enabled {
+        ui.scene.slots.clear()
+        ui.timeline.patch = .Idle
+    }
+}
+
+/// Last frame's layout nodes evaluated, reused/rebuilt scopes, reused draw
+/// records and total scopes respectively. A replay performs no inner layout.
+pub fn work<M: Copy + std.Storable>(ui: Input<M>, index: i32) -> i32 {
+    match index {
+        0 => ui.scene.visited,
+        1 => ui.scene.reused,
+        2 => ui.scene.regions.len().to_i32() - ui.scene.reused,
+        3 => ui.scene.copied,
+        4 => ui.scene.regions.len().to_i32(),
+        _ => -1
+    }
+}
+
+pub fn scope<M: Copy + std.Storable>(ui: Input<M>, ordinal: i32, field: i32) -> f64 {
+    if ordinal < 0 || ordinal.to_u64() >= ui.scene.regions.len() { return -1.0 }
+    let r = ui.scene.regions[ordinal.to_u64()]
+    match field {
+        0 => r.key.to_f64(),
+        1 => r.begin.to_f64(),
+        2 => r.end.to_f64(),
+        3 => r.box.x,
+        4 => r.box.y,
+        5 => r.box.w,
+        6 => r.box.h,
+        // Patches reuse every scope without rewriting each Region flag.
+        7 => if r.reused || ui.scene.reused == ui.scene.regions.len().to_i32() { 1.0 } else { 0.0 },
+        _ => -1.0
+    }
+}
+
+// Inspect only the skeleton outside cache boundaries. If any identity collides
+// or the order changes, no stale record can be matched by positional accident.
+priv fn collect_keys<M: Copy + std.Storable>(mut keys: Vec<i32>, node: Node<M>) -> bool {
+    if node.cache_key > 0 {
+        if keys.contains(node.cache_key) { return false }
+        keys.push(node.cache_key)
+        return true
+    }
+    for child in node.children {
+        if !collect_keys(mut keys, child) { return false }
+    }
+    true
+}
+
+priv fn prepare_scene<M: Copy + std.Storable>(mut scene: Retained<M>, root: Node<M>) {
+    // The previous last scope gives a capacity hint without another tree walk.
+    scene.hint = if scene.regions.is_empty() { 0 } else { scene.regions[scene.regions.len()-1].end }
+    scene.regions.clear()
+    scene.visited = 0
+    scene.reused = 0
+    scene.copied = 0
+    scene.next.clear()
+    scene.eligible = scene.enabled && collect_keys(mut scene.next, root)
+    if !scene.eligible || scene.order != scene.next { scene.slots.clear() }
+    std.mem.swap(mut scene.order, mut scene.next)
+}
+
+priv fn local_index(id: i32, first: u64, n: u64) -> i32 {
+    if id >= 0 && id.to_u64() >= first && id.to_u64() < first+n { id } else { -1 }
+}
+
+priv fn local_cursor(c: Cursors, first: u64, n: u64) -> Cursors {
+    Cursors {pressed: local_index(c.pressed,first,n), hover: local_index(c.hover,first,n),
+             focus: local_index(c.focus,first,n)}
+}
+
+priv fn replay<M: Copy + std.Storable>(mut g: Graphics, mut ui: Input<M>, i: u64, node: Node<M>, box: Rect, scale: f64) -> bool {
+    if !ui.scene.eligible || ui.scene.entering || i >= ui.scene.slots.len() { return false }
+    let old = ui.scene.slots[i]
+    if old.key != node.cache_key || old.revision != node.revision || old.scale != scale ||
+       old.box.x != box.x || old.box.y != box.y || old.box.w != box.w || old.box.h != box.h ||
+       old.first != ui.controls.len() || old.motion != ui.timeline.enabled ||
+       old.cursor != local_cursor(ui.cursors,old.first,old.hits.len()) { return false }
+    for key in old.tracks {
+        if ui.timeline.current.contains(key) || !ui.timeline.previous.contains(key) { return false }
+    }
+    // A dormant animation still needs its settled target for a later retarget.
+    for key in old.tracks {
+        if ui.timeline.previous.lookup(key) is .Some(track) { ui.timeline.current.insert(key,track) }
+    }
+    ui.controls.append_copy(old.hits)
+    let delta = g.text.len().to_i32() - old.text_at
+    g.text.push(old.text)
+    let begin = g.ops.len()
+    // Reserve once for all records. Only changed UTF-8 offsets need a second pass.
+    g.ops.append_cloned(old.ops)
+    if delta != 0 {
+        for j in begin..g.ops.len() {
+            if g.ops[j].kind == 5 { g.ops[j].offset += delta }
+        }
+    }
+    ui.scene.copied += old.ops.len().to_i32()
+    ui.scene.reused += 1
+    true
+}
+
+priv fn draw_region<M: Copy + std.Storable>(mut g: Graphics, mut ui: Input<M>, node: Node<M>, box: Rect, scale: f64) {
+    let i = ui.scene.regions.len()
+    let key = node.cache_key
+    let revision = node.revision
+    let begin = g.ops.len()
+    if i == 0 && ui.scene.hint > begin {
+        g.ops.reserve(ui.scene.hint - begin)
+    }
+    let reused = replay(mut g, mut ui, i, node, box, scale)
+    if !reused {
+        let first = ui.controls.len()
+        let text_at = g.text.len()
+        let from = ui.timeline.current.len()
+        let running = ui.timeline.active
+        let conflicts = ui.timeline.conflicts
+        ui.timeline.active = false
+        ui.scene.inside = true
+        draw_fresh(mut g,mut ui,node,box,scale)
+        ui.scene.inside = false
+        if ui.scene.eligible {
+            let stable = !ui.scene.entering && !ui.timeline.active && conflicts == ui.timeline.conflicts
+            let saved = Snapshot {
+                key: if stable { key } else { 0 }, revision, box, scale, motion: ui.timeline.enabled,
+                cursor: local_cursor(ui.cursors,first,ui.controls.len()-first), first,
+                hits: if stable { ui.controls.slice(first,ui.controls.len()) } else { [] },
+                ops: if stable { g.ops.slice(begin,g.ops.len()) } else { [] },
+                text_at: text_at.to_i32(),
+                text: if stable { g.text[text_at..g.text.len()].clone() } else { "" },
+                tracks: if stable { ui.timeline.current.keys_view()[from..ui.timeline.current.len()].to_vec() } else { [] },
+            }
+            if i == ui.scene.slots.len() { ui.scene.slots.push(move saved) }
+            else { ui.scene.slots[i] = move saved }
+        }
+        ui.timeline.active = running || ui.timeline.active
+    }
+    ui.scene.regions.push(Region {key,begin,end: g.ops.len(),box,reused})
+}
+
+/// Export the dense drawing intervals as index pairs in one host call.
+pub fn layers<M: Copy + std.Storable>(ui: Input<M>, threshold: i32, mut dest: [i32]) -> i32 {
+    let n: u64 = 0
+    for r in ui.scene.regions {
+        if n+2 > dest.len() { break }
+        if (r.end-r.begin).to_i32() < threshold { continue }
+        dest[n] = r.begin.to_i32()
+        dest[n+1] = r.end.to_i32()
+        n += 2
+    }
+    (n/2).to_i32()
+}

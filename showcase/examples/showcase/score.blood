@@ -1,0 +1,204 @@
+namespace showcase
+
+@derive(Copy, std.Json)
+priv struct ScoreState {
+    home: i32 = 58
+    away: i32 = 61
+    period: i32 = 3
+    plays: u64 = 0
+    home_fouls: i32 = 0
+    away_fouls: i32 = 0
+    visitor_ball: bool = false
+    mode: i32 = 0
+    confirm: bool = false
+}
+
+priv const SCORE_BG: u32 = 0xff101318
+priv const SCORE_LIGHT: u32 = 0xfff3f3ec
+priv const SCORE_BLUE: u32 = 0xff83caff
+priv const SCORE_ORANGE: u32 = 0xffff7846
+
+priv const SCORE_MUTED:u32=0xffa4abba
+priv const SCORE_PANEL:u32=0xff252b35
+
+priv fn score_period(n:i32) -> str { if n<=4 {"Q${n}"} else {"OT${n-4}"} }
+priv fn score_last(s:ScoreState) -> i32 { (s.plays%16).to_i32() }
+priv fn score_description(s:ScoreState) -> str {
+    let n=score_last(s)
+    match n {
+        0=>"No plays logged"
+        7=>"Started ${score_period(s.period)}"
+        11=>"Tides    ·    Foul"
+        12=>"Comets    ·    Foul"
+        13=>if s.visitor_ball {"Comets possession"} else {"Tides possession"}
+        _=>if n<=3 {"Tides    +${n}"} else {"Comets    +${n-3}"}
+    }
+}
+priv fn score_undo(mut s:ScoreState) {
+    let n=score_last(s)
+    match n {
+        0=>return
+        7=>s.period-=1
+        11=>s.home_fouls-=1
+        12=>s.away_fouls-=1
+        13=>s.visitor_ball= !s.visitor_ball
+        _=>if n<=3 {s.home-=n} else {s.away-=n-3}
+    }
+    s.plays/=16
+}
+priv fn score_update(mut s:ScoreState,id:i32,value:i32) {
+    if id==9 {
+        if s.confirm { s=ScoreState {home:0,away:0,period:1} }
+        else { s.confirm=true }
+        return
+    }
+    if s.confirm { if id==10 {s.confirm=false}; return }
+    if id>=14 && id<=16 {s.mode=id-14; return}
+    if id==8 {score_undo(mut s); return}
+    if id>=1 && id<=3 && s.home+id<=999 {s.home+=id}
+    else if id>=4 && id<=6 && s.away+id-3<=999 {s.away+=id-3}
+    else if id==7 && s.period<9 {s.period+=1}
+    else if id==11 && s.home_fouls<99 {s.home_fouls+=1}
+    else if id==12 && s.away_fouls<99 {s.away_fouls+=1}
+    else if id==13 {s.visitor_ball= !s.visitor_ball}
+    else {return}
+    // Four bits per event, retaining sixteen reversible changes.
+    s.plays=(s.plays%1152921504606846976)*16+id.to_u64()
+}
+priv fn score_badge(mut a:bqt.Art,x:f64,y:f64,away:bool,color:u32) {
+    bqt.dot(mut a,x,y,27.0,SCORE_BG)
+    if away {
+        for j in 0..3i32 {
+            let dx=j.to_f64()*6.0
+            bqt.line(mut a,x-18.0+dx,y+7.0+dx,x+6.0+dx,y-17.0+dx,3.0,color)
+        }
+        bqt.dot(mut a,x+6.0,y-5.0,11.0,color)
+    } else {
+        for j in 0..2i32 {
+            let v=y+j.to_f64()*10.0-5.0
+            bqt.poly(mut a,[x-18.0,v+2.0,x-9.0,v-3.0,x,v+2.0,x+9.0,v-3.0,x+18.0,v+2.0],4.0,color)
+        }
+    }
+}
+priv fn score_team(mut a:bqt.Art,s:ScoreState,away:bool) {
+    let x=if away {570.0} else {24.0}
+    let color=if away {SCORE_ORANGE} else {SCORE_BLUE}
+    let points=if away {s.away} else {s.home}
+    let fouls=if away {s.away_fouls} else {s.home_fouls}
+    let banner=s.mode==2
+    let h=if banner {532.0} else {442.0}
+    bqt.box(mut a,x,87.0,526.0,h,20.0,color)
+    for i in 0..3i32 {
+        let u=x+336.0+46.0*i.to_f64()
+        bqt.poly(mut a,[u,87.0,u+34.0,87.0,u-217.0,87.0+h,u-251.0,87.0+h],0.0,0x0e000000)
+    }
+    score_badge(mut a,x+54.0,140.0,away,color)
+    desk_head(mut a,x+96.0,109.0,236.0,60.0,if away {"COMETS"} else {"TIDES"},32.0,SCORE_BG)
+    desk_text(mut a,x+326.0,111.0,167.0,58.0,if away {"AWAY"} else {"HOME"},15.0,SCORE_BG,800.0,.Right)
+    if s.visitor_ball==away {
+        bqt.dot(mut a,x+417.0,140.0,11.0,SCORE_BG)
+        bqt.line(mut a,x+417.0,130.0,x+417.0,150.0,1.4,color)
+        bqt.line(mut a,x+407.0,140.0,x+427.0,140.0,1.4,color)
+        bqt.poly(mut a,[x+411.0,132.0,x+414.0,140.0,x+411.0,148.0],1.5,color)
+        bqt.poly(mut a,[x+423.0,132.0,x+420.0,140.0,x+423.0,148.0],1.5,color)
+    }
+    let size=if banner && points<100 {290.0} else if banner {218.0} else {167.0}
+    bqt.word(mut a,x+10.0,166.0,506.0,if banner {340.0} else {180.0},"${points}",.{ink:SCORE_BG,size,tracking: -size*0.025,weight:850.0,align:.Center})
+    let y=if banner {537.0} else {357.0}
+    bqt.line(mut a,x+26.0,y-6.0,x+500.0,y-6.0,1.0,0x34101318)
+    desk_text(mut a,x+26.0,y,278.0,54.0,"Game fouls    ${fouls}",18.0,SCORE_BG,650.0,.Left)
+    if !banner {
+        desk_btn(mut a,x+354.0,y+4.0,146.0,46.0,12.0,if fouls<99 {"+ Foul"} else {"Max fouls"},if fouls>=99 {0} else if away {12} else {11},0x1a101318,SCORE_BG,17.0)
+        for j in 0..3i32 {
+            let on=points+j+1<=999
+            let base=if away {4} else {1}
+            desk_btn(mut a,x+26.0+161.0*j.to_f64(),425.0,152.0,81.0,14.0,"+${j+1}",if on {base+j} else {0},if on {SCORE_BG} else {0x33101318},color,34.0)
+        }
+    } else if s.visitor_ball==away {desk_text(mut a,x+270.0,y,230.0,54.0,"Possession",18.0,SCORE_BG,650.0,.Right)}
+}
+priv fn score_log(mut a:bqt.Art,s:ScoreState) {
+    let cursor=s
+    desk_head(mut a,26.0,90.0,404.0,51.0,"Play-by-play",30.0,SCORE_LIGHT)
+    desk_tag(mut a,27.0,144.0,440.0,"LATEST FIRST    /    LAST 16 EVENTS",SCORE_MUTED)
+    desk_text(mut a,566.0,89.0,529.0,59.0,"Tides   ${s.home}    –    ${s.away}   Comets",26.0,SCORE_LIGHT,690.0,.Right)
+    if s.plays==0 {
+        desk_btn(mut a,0.0,274.0,1120.0,55.0,0.0,"No plays logged",0,0,SCORE_LIGHT,26.0)
+        desk_btn(mut a,0.0,333.0,1120.0,40.0,0.0,"Record points, fouls or possession to start the log.",0,0,SCORE_MUTED,17.0)
+    }
+    for i in 0..16i32 {
+        if cursor.plays==0 {break}
+        let x=25.0+546.0*(i/8).to_f64()
+        let y=180.0+44.0*(i%8).to_f64()
+        let n=score_last(cursor)
+        let ink=if n==7 {SCORE_LIGHT} else if n<=3 || n==11 || (n==13 && !cursor.visitor_ball) {SCORE_BLUE} else {SCORE_ORANGE}
+        if i==0 {bqt.box(mut a,x,y,524.0,42.0,9.0,SCORE_PANEL)}
+        bqt.dot(mut a,x+20.0,y+21.0,5.0,ink)
+        desk_text(mut a,x+40.0,y,71.0,42.0,score_period(cursor.period),15.0,SCORE_MUTED,650.0,.Left)
+        desk_text(mut a,x+105.0,y,243.0,42.0,score_description(cursor),17.0,ink,580.0,.Left)
+        desk_text(mut a,x+349.0,y,158.0,42.0,"${cursor.home}  –  ${cursor.away}",17.0,SCORE_LIGHT,640.0,.Right)
+        score_undo(mut cursor)
+    }
+}
+priv fn score_view(s:ScoreState) -> bqt.Node<Action> {
+    let a=bqt.art()
+    bqt.box(mut a,0.0,0.0,1120.0,644.0,0.0,SCORE_BG)
+    for j in 0..3i32 {
+        let x=33.0+j.to_f64()*11.0
+        bqt.poly(mut a,[x,28.0,x+8.0,28.0,x-2.0,53.0,x-10.0,53.0],0.0,if j==0 {SCORE_BLUE} else if j==1 {SCORE_LIGHT} else {SCORE_ORANGE})
+    }
+    desk_head(mut a,77.0,12.0,166.0,58.0,"Courtside",24.0,SCORE_LIGHT)
+    let lead=if s.home==s.away {"Tie game"} else if s.home>s.away {"Tides  +${s.home-s.away}"} else {"Comets  +${s.away-s.home}"}
+    desk_text(mut a,278.0,13.0,207.0,55.0,move lead,20.0,if s.home<s.away {SCORE_ORANGE} else {SCORE_BLUE},660.0,.Right)
+    desk_btn(mut a,512.0,16.0,96.0,49.0,11.0,score_period(s.period),0,SCORE_PANEL,SCORE_LIGHT,23.0)
+    if s.confirm {
+        desk_btn(mut a,0.0,192.0,1120.0,86.0,0.0,"Start a new game?",0,0,SCORE_LIGHT,46.0)
+        desk_btn(mut a,0.0,287.0,1120.0,45.0,0.0,"Scores, fouls and the play log will be cleared.",0,0,SCORE_MUTED,20.0)
+        desk_btn(mut a,300.0,395.0,250.0,70.0,14.0,"Keep game",10,SCORE_PANEL,SCORE_LIGHT,21.0)
+        desk_btn(mut a,570.0,395.0,250.0,70.0,14.0,"Clear scores",9,SCORE_ORANGE,SCORE_BG,21.0)
+    } else {
+        for j in 0..3i32 {
+            let t=match j {0=>"Match desk",1=>"Play log",_=>"Display"}
+            desk_btn(mut a,670.0+145.0*j.to_f64(),17.0,136.0,48.0,11.0,move t,14+j,if s.mode==j {SCORE_LIGHT} else {SCORE_PANEL},if s.mode==j {SCORE_BG} else {SCORE_LIGHT},17.0)
+        }
+        if s.mode==1 {score_log(mut a,s)}
+        else {
+            score_team(mut a,s,false)
+            score_team(mut a,s,true)
+        }
+        if s.mode!=2 {
+            desk_tag(mut a,27.0,553.0,225.0,"LAST PLAY",SCORE_MUTED)
+            desk_text(mut a,27.0,576.0,268.0,44.0,score_description(s),20.0,SCORE_LIGHT,640.0,.Left)
+            desk_btn(mut a,307.0,556.0,144.0,64.0,14.0,"↶   Undo",if s.plays==0 {0} else {8},SCORE_PANEL,if s.plays==0 {SCORE_MUTED} else {SCORE_LIGHT},18.0)
+            desk_btn(mut a,463.0,556.0,236.0,64.0,14.0,"Switch possession",13,SCORE_PANEL,SCORE_LIGHT,18.0)
+            desk_btn(mut a,711.0,556.0,193.0,64.0,14.0,if s.period==9 {"OT limit"} else if s.period>=4 {"Overtime"} else {"Next quarter"},if s.period==9 {0} else {7},SCORE_PANEL,if s.period==9 {SCORE_MUTED} else {SCORE_LIGHT},18.0)
+            desk_btn(mut a,916.0,556.0,180.0,64.0,14.0,"New game",9,SCORE_LIGHT,SCORE_BG,18.0)
+        }
+    }
+    board(move a,1120.0,644.0,.{})
+}
+test "Score history reverses sixteen events including fouls and possession" {
+    let s=ScoreState {}
+    score_update(mut s,3,0)
+    for i in 0..8i32 {
+        score_update(mut s,13,0)
+        score_update(mut s,12,0)
+    }
+    assert s.away_fouls==8 && !s.visitor_ball
+    for j in 0..16i32 { score_update(mut s,8,0) }
+    assert s.away_fouls==0 && !s.visitor_ball && s.home==61 && s.plays==0
+}
+
+test "Scorekeeper undoes points and period changes and confirms clearing" {
+    let s = ScoreState {}
+    score_update(mut s,3,0)
+    score_update(mut s,7,0)
+    score_update(mut s,4,0)
+    assert s.home == 61 && s.away == 62 && s.period == 4
+    score_update(mut s,8,0)
+    score_update(mut s,8,0)
+    assert s.home == 61 && s.away == 61 && s.period == 3
+    score_update(mut s,9,0)
+    assert s.confirm && s.away == 61
+    score_update(mut s,9,0)
+    assert s.home == 0 && s.away == 0 && s.period == 1 && s.plays == 0
+}

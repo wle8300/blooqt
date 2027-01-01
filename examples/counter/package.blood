@@ -1,0 +1,5 @@
+Package {
+    name: "counter",
+    deps: [Dep { name: "bqt" }],
+    caps: [],
+}

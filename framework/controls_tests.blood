@@ -1,0 +1,60 @@
+namespace bqt
+
+test "a slider tracks outside its box, cancels and uses signed absolute keyboard values" {
+    let ui = input<i32>()
+    let slider_view = slider<i32>(.{low: -5, value: -1, high: 5}, 17, 0xff00ffaa, .{})
+    let _ = render(mut ui, move slider_view, .{title: "", width: 224, height: 60}, 224.0, 60.0)
+    assert sent(route(mut ui, 1, 112.0, 30.0), 17, 0)
+    assert sent(route(mut ui, 2, -50.0, 50.0), 17, -5)
+    assert sent(route(mut ui, 2, 500.0, 90.0), 17, 5)
+    let _ = route(mut ui, 4, 0.0, 0.0)
+    assert route(mut ui, 2, 42.0, 20.0).event.is_none()
+    assert route(mut ui, 3, 42.0, 20.0).event.is_none()
+    let _ = route(mut ui, 7, 0.0, 0.0)
+    assert sent(route(mut ui, 10, 0.0, 0.0), 17, -2)
+    assert sent(route(mut ui, 11, 0.0, 0.0), 17, 0)
+}
+
+test "segment taps select by index and backtab reaches the checkbox" {
+    let ui = input<i32>()
+    let root = column<i32>([
+        segments<i32>(["First", "Middle", "Last"], 0, 5, 0xff80ffdd, .{}),
+        checkbox<i32>("Active", true, 6, 0xff80ffdd, .{}),
+    ], .{})
+    let _ = render(mut ui, move root, .{title: ""}, 450.0, 120.0)
+    let _ = route(mut ui, 1, 150.0, 30.0)
+    assert sent(route(mut ui, 3, 150.0, 30.0), 5, 1)
+    let _ = route(mut ui, 1, 80.0, 30.0)
+    assert route(mut ui, 3, 420.0, 30.0).event.is_none()
+    let _ = route(mut ui, 8, 0.0, 0.0)
+    assert sent(route(mut ui, 9, 0.0, 0.0), 6, 0)
+    let _ = route(mut ui, 7, 0.0, 0.0)
+    assert sent(route(mut ui, 9, 0.0, 0.0), 5, 0)
+}
+
+test "read-only components clip their values and do not intercept input" {
+    let ui = input<i32>()
+    let root = column<i32>([
+        progress<i32>(.{value: 103, high: 100}, 0xffabcdef, .{}),
+        sparkline<i32>([-2.0, 0.0, 1.8], false, 0xff123456, .{}),
+        badge<i32>("Clip", 0xff987654, .{}),
+    ], .{})
+    let f = render(mut ui, move root, .{title: ""}, 300.0, 180.0)
+    assert f.ops[1].w == 300.0 && f.ops[1].ink == 0xffabcdef
+    assert f.ops[2].kind == 7 && f.ops[2].y == 120.0 && f.ops[2].d == 90.0
+    assert f.ops[3].c == 300.0 && f.ops[3].d == 60.0
+    assert f.text == "Clip"
+    assert route(mut ui, 7, 0.0, 0.0).status == 0
+}
+
+test "empty segments, invalid sliders and single points produce no controls or paths" {
+    let ui = input<i32>()
+    let root = row<i32>([
+        segments<i32>([], 0, 1, 0xffbbaa11, .{}),
+        slider<i32>(.{value: 4, low: 4, high: 4}, 2, 0xffbbaa11, .{}),
+        sparkline<i32>([0.25], true, 0xffbbaa11, .{}),
+    ], .{})
+    let f = render(mut ui, move root, .{title: ""}, 400.0, 180.0)
+    assert f.ops.is_empty()
+    assert route(mut ui, 7, 0.0, 0.0).status == 0
+}

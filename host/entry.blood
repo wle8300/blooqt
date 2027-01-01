@@ -1,0 +1,190 @@
+namespace app
+
+// The build puts this adapter in the same namespace as the selected app.
+// Only the Qt GUI thread uses the handle. The render thread sees value copies.
+priv struct Runtime {
+    model: State
+    input: bqt.Input<Action>
+    tree: bqt.Node<Action>
+    incremental: bool = true
+    dirty: bool = true
+    composed: bool = false
+}
+
+@export("ui_config")
+pub fn ui_config(index: i32) -> i32 {
+    let w = window()
+    match index { 0 => w.width, 1 => w.height, 2 => w.min_width, 3 => w.min_height, _ => -1 }
+}
+
+@export("ui_title")
+pub fn ui_title(mut dest: [u8]) -> i32 {
+    let w = window()
+    if w.title.len() > dest.len() { return -2 }
+    for i in 0..w.title.len() { dest[i] = w.title.byte(i) }
+    w.title.len().to_i32()
+}
+
+@export("ui_open")
+pub fn ui_open() -> u64 {
+    let runtime = Runtime {model: State {}, input: bqt.input<Action>(), tree: bqt.space<Action>(.{})}
+    match std.hot.try_box_new(move runtime) { .Ok(id) => id, .Err(_) => 0 }
+}
+
+@export("ui_close")
+pub fn ui_close(id: u64) -> bool { std.hot.try_box_drop<Runtime>(id) }
+
+@export("ui_frame")
+pub fn ui_frame(id: u64, width: f64, height: f64, mut ops: [bqt.Op], mut text: [u8]) -> i32 {
+    if width <= 0.0 || height <= 0.0 { return -1 }
+    let frame = std.hot.try_with_box_mut<Runtime, bqt.Frame>(id) { mut s =>
+        // View functions depend only on the model. Animation, resize, focus
+        // and hover update the existing tree without rebuilding its values.
+        s.composed = s.dirty || !s.incremental
+        if s.composed {
+            s.tree = view(s.model)
+            s.dirty = false
+        }
+        bqt.render_view(mut s.input, s.tree, window(), width, height)
+    }
+    let .Some(g) = move frame else { return -1 }
+    if g.ops.len() > ops.len() || g.text.len() > text.len() { return -2 }
+    for i in 0..g.ops.len() { ops[i] = g.ops[i].clone() }
+    let bytes: [u8] = g.text
+    for i in 0..bytes.len() { text[i] = bytes[i] }
+    g.ops.len().to_i32()
+}
+
+@export("ui_input")
+pub fn ui_input(id: u64, kind: i32, x: f64, y: f64) -> i32 {
+    std.hot.try_with_box_mut<Runtime, i32>(id) { mut s =>
+        let result = bqt.route(mut s.input, kind, x, y)
+        if result.event is .Some(event) {
+            update(mut s.model, event)
+            s.dirty = true
+        }
+        result.status
+    } ?? -1
+}
+
+@export("ui_time")
+pub fn ui_time(id: u64, ms: f64, enabled: bool) -> i32 {
+    std.hot.try_with_box_mut<Runtime, i32>(id) { mut s =>
+        bqt.set_time(mut s.input,ms,enabled)
+        1
+    } ?? -1
+}
+
+@export("ui_animating")
+pub fn ui_animating(id: u64) -> i32 {
+    std.hot.try_with_box<Runtime, i32>(id) { s =>
+        if bqt.animating(s.input) { 1 } else { 0 }
+    } ?? -1
+}
+
+@export("ui_incremental")
+pub fn ui_incremental(id: u64, enabled: bool) -> i32 {
+    std.hot.try_with_box_mut<Runtime, i32>(id) { mut s =>
+        s.incremental = enabled
+        bqt.incremental(mut s.input,enabled)
+        1
+    } ?? -1
+}
+
+@export("ui_work")
+pub fn ui_work(id: u64, index: i32) -> i32 {
+    std.hot.try_with_box<Runtime, i32>(id) { s =>
+        if index == 5 { if s.composed { 1 } else { 0 } } else { bqt.work(s.input,index) }
+    } ?? -1
+}
+
+@export("ui_scope")
+pub fn ui_scope(id: u64, ordinal: i32, field: i32) -> f64 {
+    std.hot.try_with_box<Runtime, f64>(id) { s => bqt.scope(s.input,ordinal,field) } ?? -1.0
+}
+
+@export("ui_layers")
+pub fn ui_layers(id: u64, threshold: i32, mut dest: [i32]) -> i32 {
+    let spans = std.hot.try_with_box<Runtime, (i32,[i32; 16])>(id) { s =>
+        let data: [i32; 16] = [0; 16]
+        let n = bqt.layers(s.input,threshold,mut data)
+        (n,data)
+    }
+    let .Some((n,data)) = move spans else { return -1 }
+    let used = n.to_u64()*2
+    if used > dest.len() { return -1 }
+    for i in 0..used { dest[i] = data[i] }
+    n
+}
+
+// The caller holds the previous frame and supplies 128 (index, ARGB) pairs.
+// Reject short buffers before advancing the track so retries are lossless.
+@export("ui_step_patch")
+pub fn ui_step_patch(id: u64, mut dest: [u32]) -> i32 {
+    if dest.len() < 256 { return -1 }
+    let result = std.hot.try_with_box_mut<Runtime, Option<Vec<bqt.StepDelta>>>(id) { mut s =>
+        if s.dirty || !s.incremental { return .None }
+        let delta = bqt.step_patch(mut s.input)
+        if delta is .Some(_) { s.composed = false }
+        move delta
+    }
+    let .Some(.Some(changes)) = move result else { return -1 }
+    if changes.len() > 128 { return -1 }
+    for i in 0..changes.len() {
+        dest[2*i] = changes[i].index.to_u32()
+        dest[2*i+1] = changes[i].ink
+    }
+    changes.len().to_i32()
+}
+
+@export("ui_patch_kind")
+pub fn ui_patch_kind(id: u64) -> i32 {
+    std.hot.try_with_box<Runtime, i32>(id) { s =>
+        if s.dirty || !s.incremental { 0 } else { bqt.patch_kind(s.input) }
+    } ?? 0
+}
+
+@export("ui_dial_patch")
+pub fn ui_dial_patch(id: u64, mut indices: [u32], mut records: [bqt.Op]) -> i32 {
+    if indices.len() < 160 || records.len() < 160 { return -1 }
+    let result = std.hot.try_with_box_mut<Runtime, Option<Vec<bqt.DialDelta>>>(id) { mut s =>
+        if s.dirty || !s.incremental { return .None }
+        let delta = bqt.dial_patch(mut s.input)
+        if delta is .Some(_) { s.composed = false }
+        move delta
+    }
+    let .Some(.Some(changes)) = move result else { return -1 }
+    if changes.len() > 160 { return -1 }
+    for i in 0..changes.len() {
+        indices[i] = changes[i].index.to_u32()
+        records[i] = changes[i].op.clone()
+    }
+    changes.len().to_i32()
+}
+
+// A press with no model action or active motion only changes paint state.
+// Input routing and the repeat timer stay synchronous in both cases.
+@export("ui_paint_only")
+pub fn ui_paint_only(id: u64) -> bool {
+    std.hot.try_with_box<Runtime, bool>(id) { s =>
+        s.incremental && !s.dirty && !bqt.animating(s.input)
+    } ?? false
+}
+
+@export("ui_toggle_patch")
+pub fn ui_toggle_patch(id: u64, mut indices: [u32], mut records: [bqt.Op]) -> i32 {
+    if indices.len() < 3 || records.len() < 3 { return -1 }
+    let result = std.hot.try_with_box_mut<Runtime, Option<Vec<bqt.DialDelta>>>(id) { mut s =>
+        if s.dirty || !s.incremental { return .None }
+        let delta = bqt.toggle_patch(mut s.input)
+        if delta is .Some(_) { s.composed = false }
+        move delta
+    }
+    let .Some(.Some(changes)) = move result else { return -1 }
+    if changes.len() > 3 { return -1 }
+    for i in 0..changes.len() {
+        indices[i] = changes[i].index.to_u32()
+        records[i] = changes[i].op.clone()
+    }
+    changes.len().to_i32()
+}

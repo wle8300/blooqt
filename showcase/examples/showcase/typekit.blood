@@ -1,0 +1,262 @@
+namespace showcase
+
+@derive(std.Json)
+priv struct TypekitState {
+    phrase: i32 = 0
+    size: i32 = 148
+    weight: i32 = 7
+    tracking: i32 = -4
+    theme: i32 = 0
+    guides: bool = true
+    page: i32 = 0
+    custom: Vec<i32> = []
+    upper: bool = true
+    pin_size: i32 = 100
+    pin_weight: i32 = 3
+    pin_tracking: i32 = 1
+}
+
+priv fn typekit_update(mut s: TypekitState, id: i32, value: i32) {
+    match id {
+        1 => s.size = std.num.clamp(value,54,160)
+        2 => s.weight = std.num.clamp(value,1,9)
+        3 => s.tracking = std.num.clamp(value,-6,12)
+        4 => s.guides = value != 0
+        5 => s.guides=!s.guides
+        6 => s.upper=!s.upper
+        7 => {s.phrase=4; s.custom.clear()}
+        8 => {s.phrase=4; let _=s.custom.pop() ?? 0}
+        9 => {s.pin_size=s.size; s.pin_weight=s.weight; s.pin_tracking=s.tracking; s.page=2}
+        14 => {s.phrase=4; s.page=3}
+        15 => {
+            let n=s.size
+            let w=s.weight
+            let k=s.tracking
+            s.size=s.pin_size
+            s.weight=s.pin_weight
+            s.tracking=s.pin_tracking
+            s.pin_size=n
+            s.pin_weight=w
+            s.pin_tracking=k
+        }
+        _ => {
+            if id>=60 && id<=68 {s.weight=id-59}
+            if id>=30 && id<=33 {s.page=id-30}
+            if id>=100 && id<140 && s.custom.len()<10 {
+                s.phrase=4
+                s.custom.push(if s.upper || id>=126 {id-100} else {id-60})
+            }
+            if id >= 10 && id <= 13 { s.phrase = id-10 }
+            if id >= 20 && id <= 22 { s.theme = id-20 }
+        }
+    }
+}
+
+priv fn typekit_word(i: i32) -> str {
+    match i { 1 => "Hôtel", 2 => "Glyph", 3 => "02:48", _ => "Forma" }
+}
+
+priv fn typekit_key(i:i32) -> str {
+    match i {
+       0=>"Q",
+       1=>"W",
+       2=>"E",
+       3=>"R",
+       4=>"T",
+       5=>"Y",
+       6=>"U",
+       7=>"I",
+       8=>"O",
+       9=>"P",
+       10=>"A",
+       11=>"S",
+       12=>"D",
+       13=>"F",
+       14=>"G",
+       15=>"H",
+       16=>"J",
+       17=>"K",
+       18=>"L",
+       19=>"Z",
+       20=>"X",
+       21=>"C",
+       22=>"V",
+       23=>"B",
+       24=>"N",
+       25=>"M",
+       26=>"0",
+       27=>"1",
+       28=>"2",
+       29=>"3",
+       30=>"4",
+       31=>"5",
+       32=>"6",
+       33=>"7",
+       34=>"8",
+       35=>"9",
+       36=>" ",
+       37=>".",
+       38=>"-",
+       39=>"+",
+       40=>"q",
+       41=>"w",
+       42=>"e",
+       43=>"r",
+       44=>"t",
+       45=>"y",
+       46=>"u",
+       47=>"i",
+       48=>"o",
+       49=>"p",
+       50=>"a",
+       51=>"s",
+       52=>"d",
+       53=>"f",
+       54=>"g",
+       55=>"h",
+       56=>"j",
+       57=>"k",
+       58=>"l",
+       59=>"z",
+       60=>"x",
+       61=>"c",
+       62=>"v",
+       63=>"b",
+       64=>"n",
+       65=>"m",
+        _=>""
+    }
+}
+
+priv fn typekit_text(s:TypekitState) -> str {
+    if s.phrase!=4 {return typekit_word(s.phrase)}
+    let t=""
+    for i in s.custom {t.push(typekit_key(i))}
+    t
+}
+
+priv fn typekit_sample(mut a:bqt.Art,t:str,y:f64,h:f64,n:i32,w:i32,k:i32,ink:u32) {
+    // Fit a proof to its panel without modifying the selected type settings.
+    let em=match t {"Hôtel"=>2.86,"Glyph"=>3.18,"Forma"=>3.3,"02:48"=>3.12,_=>std.f64.max(1.0,t.len().to_f64()*1.08)}
+    let width=n.to_f64()*em+std.f64.max(0.0,k.to_f64())*t.len().to_f64()
+    let scale=std.f64.min(1.0,std.f64.min(640.0/width,h/(n.to_f64()*1.3)))
+    bqt.word(mut a,42.0,y,646.0,h,t,.{size:n.to_f64()*scale,weight:w.to_f64()*100.0,tracking:k.to_f64()*scale,ink,align:.Center})
+}
+
+priv fn typekit_view(s: TypekitState) -> bqt.Node<Action> {
+    let paper:u32=match s.theme {1=>0xff1f2225,2=>0xff3545de,_=>0xfff3f0e6}
+    let fg:u32=match s.theme {1=>0xffdafa69,2=>0xfffaf7ef,_=>0xff1e2121}
+    let hair:u32=match s.theme {1=>0xff474d47,2=>0xff757ff3,_=>0xffc0beb4}
+    let soft:u32=match s.theme {1=>0xff383d3e,2=>0xff4f5eed,_=>0xffe3dfd4}
+    let a=bqt.art()
+    let t=typekit_text(s)
+    bqt.box(mut a,0.0,0.0,1120.0,644.0,0.0,paper)
+    studio_type(mut a,34.0,19.0,234.0,52.0,"System Sans",27.0,720.0,fg)
+    studio_note(mut a,239.0,35.0,230.0,"TYPE PROOF",fg)
+    for i in 0..5i32 {
+        let selected=i==s.phrase
+        let text=if i==4 {"Custom"} else {typekit_word(i)}
+        studio_key(mut a,632.0+92.0*i.to_f64(),24.0,86.0,42.0,10+i,text,16.0,
+                   if selected {fg} else {soft},if selected {paper} else {fg})
+    }
+    bqt.box(mut a,34.0,86.0,1052.0,1.0,0.0,hair)
+    bqt.box(mut a,722.0,86.0,1.0,525.0,0.0,hair)
+    let sample=if t.len()==0 {"|"} else {t.clone()}
+    if s.guides {
+        for i in 0..=32i32 {
+            let x=44.0+20.0*i.to_f64()
+            let big=i%4==0
+            bqt.box(mut a,x,101.0,1.0,if big {14.0} else {7.0},0.0,hair)
+            if big {studio_type(mut a,x-3.0,115.0,34.0,20.0,"${i*20}",11.0,530.0,fg)}
+        }
+        for i in 0..3i32 {bqt.box(mut a,44.0,159.0+i.to_f64()*91.0,640.0,1.0,0.0,hair)}
+    }
+    typekit_sample(mut a,sample,138.0,224.0,s.size,s.weight,s.tracking,fg)
+    bqt.box(mut a,34.0,370.0,656.0,1.0,0.0,hair)
+    if s.page==0 {
+        studio_note(mut a,36.0,391.0,248.0,"GLYPH PROOF",fg)
+        studio_type(mut a,35.0,415.0,318.0,164.0,"Aa",123.0,s.weight.to_f64()*100.0,fg)
+        for i in 0..4i32 {
+            let label=match i {0=>"0123456789",1=>"@  &  ?  !  %  #  +",2=>"fi  fl  ff  ffi  ffl",_=>"AV  Wa  To  Ty"}
+            studio_type(mut a,340.0,399.0+47.0*i.to_f64(),346.0,47.0,label,29.0,s.weight.to_f64()*100.0,fg)
+        }
+        studio_note(mut a,36.0,580.0,300.0,"SCALED TO FIT",fg)
+    } else if s.page==1 {
+        for i in 0..9i32 {
+            let x=35.0+(i%3).to_f64()*220.0
+            let y=389.0+(i/3).to_f64()*75.0
+            let on=s.weight==i+1
+            bqt.box(mut a,x,y,211.0,66.0,8.0,if on {fg} else {soft})
+            studio_type(mut a,x+16.0,y,124.0,66.0,"Aa",39.0,(i+1).to_f64()*100.0,if on {paper} else {fg})
+            studio_end(mut a,x+101.0,y,93.0,66.0,"${(i+1)*100}",18.0,if on {paper} else {fg})
+            bqt.hotspot(mut a,x,y,211.0,66.0,60+i)
+        }
+    } else if s.page==2 {
+        studio_note(mut a,35.0,387.0,145.0,"REFERENCE",fg)
+        studio_end(mut a,185.0,385.0,504.0,25.0,"${s.pin_size} px    /    ${s.pin_weight*100}    /    ${s.pin_tracking} px",16.0,fg)
+        typekit_sample(mut a,sample,410.0,157.0,s.pin_size,s.pin_weight,s.pin_tracking,fg)
+        studio_key(mut a,35.0,569.0,321.0,44.0,9,"Pin current settings",16.0,soft,fg)
+        studio_key(mut a,366.0,569.0,321.0,44.0,15,"Swap settings",16.0,fg,paper)
+    } else {
+        for i in 0..40i32 {
+            let x=36.0+56.0*(i%10).to_f64()
+            let y=389.0+57.0*(i/10).to_f64()
+            let label=if i==36 {"Space"} else if s.upper || i>=26 {typekit_key(i)} else {typekit_key(i+40)}
+            studio_key(mut a,x,y,50.0,50.0,100+i,label,if i==36 {13.0} else {19.0},soft,fg)
+        }
+        studio_key(mut a,601.0,389.0,86.0,50.0,6,if s.upper {"abc"} else {"ABC"},17.0,soft,fg)
+        studio_key(mut a,601.0,446.0,86.0,50.0,8,"Delete",15.0,soft,fg)
+        studio_key(mut a,601.0,503.0,86.0,50.0,7,"Clear",15.0,soft,fg)
+        studio_key(mut a,601.0,560.0,86.0,50.0,30,"Done",16.0,fg,paper)
+    }
+    studio_note(mut a,754.0,109.0,300.0,"INSPECTOR",fg)
+    for i in 0..3i32 {
+        let y=146.0+i.to_f64()*76.0
+        let label=match i {0=>"Size",1=>"Weight",_=>"Tracking"}
+        let n=match i {0=>s.size,1=>s.weight,_=>s.tracking}
+        let lo=match i {0=>54,1=>1,_=>-6}
+        let hi=match i {0=>160,1=>9,_=>12}
+        studio_type(mut a,754.0,y,157.0,28.0,label,17.0,550.0,fg)
+        studio_end(mut a,925.0,y,161.0,28.0,if i==1 {"${n*100}"} else {"${n} px"},20.0,fg)
+        studio_range(mut a,761.0,y+49.0,318.0,i+1,lo,hi,n,hair,fg)
+    }
+    bqt.box(mut a,754.0,381.0,332.0,1.0,0.0,hair)
+    for i in 0..4i32 {
+        let label=match i {0=>"Specimen",1=>"Weights",2=>"Compare",_=>"Keyboard"}
+        studio_key(mut a,754.0+(i%2).to_f64()*170.0,402.0+(i/2).to_f64()*51.0,162.0,44.0,30+i,label,16.0,
+                   if i==s.page {fg} else {soft},if i==s.page {paper} else {fg})
+    }
+    for i in 0..3i32 {
+        let label=match i {0=>"Paper",1=>"Night",_=>"Cobalt"}
+        studio_key(mut a,754.0+i.to_f64()*113.0,513.0,106.0,44.0,20+i,label,15.0,
+                   if i==s.theme {fg} else {soft},if i==s.theme {paper} else {fg})
+    }
+    studio_key(mut a,754.0,567.0,332.0,44.0,5,if s.guides {"Hide guides"} else {"Show guides"},15.0,soft,fg)
+    board(move a,1120.0,644.0,.{})
+}
+
+test "custom proof editing and pinning preserve independent reference settings" {
+    let s=TypekitState {}
+    typekit_update(mut s,14,0)
+    typekit_update(mut s,100,0)
+    typekit_update(mut s,6,0)
+    typekit_update(mut s,101,0)
+    assert typekit_text(s)=="Qw"
+    typekit_update(mut s,9,0)
+    typekit_update(mut s,60,0)
+    typekit_update(mut s,15,0)
+    assert s.weight==7 && s.pin_weight==1
+    typekit_update(mut s,8,0)
+    assert typekit_text(s)=="Q"
+}
+
+test "type selection maintains independent weight, spacing, guides and contrast" {
+    let s = TypekitState {}
+    typekit_update(mut s,12,0)
+    typekit_update(mut s,2,3)
+    typekit_update(mut s,3,-8)
+    typekit_update(mut s,4,0)
+    typekit_update(mut s,22,0)
+    assert s.theme == 2 && !s.guides && s.tracking == -6 && s.weight == 3
+    assert typekit_word(s.phrase) == "Glyph"
+}

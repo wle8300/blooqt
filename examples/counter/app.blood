@@ -1,0 +1,32 @@
+namespace counter
+
+@derive(Copy, std.Json)
+priv struct State { count: i32 = 0 }
+@derive(Copy)
+priv enum Action { Add, Clear }
+
+priv fn valid(s: State) -> bool {
+    s.count >= 0 && s.count <= 99999
+}
+
+priv fn window() -> bqt.Window {
+    bqt.Window { title: "Counter", width: 480, height: 320, min_width: 360, min_height: 240 }
+}
+
+priv fn update(mut s: State, e: bqt.Event<Action>) {
+    match e.action {
+        .Add => if s.count < 99999 { s.count += 1 }
+        .Clear => s.count = 0
+    }
+}
+
+priv fn view(s: State) -> bqt.Node<Action> {
+    bqt.column<Action>([
+        bqt.text<Action>("COUNT", .{size: 16.0, tracking: 3.0, ink: 0xff99efc9, align: .Center}, basis: 32.0),
+        bqt.text<Action>("${s.count}", .{size: 86.0, align: .Center}, .{}),
+        bqt.row<Action>([
+            bqt.button<Action>("Reset", .Clear, 0xffc7d2e0, .{}),
+            bqt.button<Action>("Add one", .Add, 0xff99efc9, weight: 1.6),
+        ], basis: 72.0, gap: 14.0),
+    ], inset_x: 30.0, inset_y: 28.0, background: 0xff10171e)
+}

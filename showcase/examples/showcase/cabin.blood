@@ -1,0 +1,315 @@
+namespace showcase
+
+// cabin/app.blood adapted to the shared Action type and page router.
+
+priv const LOW: i32 = 32
+priv const HIGH: i32 = 60
+priv const LEVELS: i32 = 6
+priv const ICE: u32 = 0xff91e5ff
+priv const LINE: u32 = 0xff29343e
+
+// Temperatures are half-degrees. The model contains no Qt objects or event codes.
+@derive(Copy, Eq, std.Json)
+priv struct CabinState { driver: i32 = 41, passenger: i32 = 46, synced: bool = false, fan: i32 = 3
+    panel: i32 = 0
+    enabled: bool = true
+    auto: bool = false
+    cool: bool = true
+    recirc: bool = false
+    defog: bool = false
+    previous: i32 = 3
+    old_cool: bool = true
+    old_recirc: bool = false
+    old_auto: bool = false
+    vent: i32 = 1
+    driver_heat: i32 = 1
+    passenger_heat: i32 = 0
+    wheel: bool = false
+    clean: bool = false
+    profile: bool = false
+    memory_d: i32 = 41
+    memory_p: i32 = 46
+    memory_f: i32 = 3
+    memory_sync: bool = false
+}
+
+
+priv fn cabin_valid(s: CabinState) -> bool {
+    s.driver >= LOW && s.driver <= HIGH && s.passenger >= LOW && s.passenger <= HIGH &&
+    (!s.synced || s.driver == s.passenger) && s.fan >= 0 && s.fan <= LEVELS
+}
+
+
+priv fn cabin_update(mut s: CabinState, e: bqt.Event<Action>) {
+    match e.action {
+        .Sync => {
+            s.synced = !s.synced
+            if s.synced && s.passenger != s.driver { s.passenger = s.driver }
+        }
+        .Fan => {
+            let target = std.num.clamp(e.value, 0, LEVELS)
+            s.auto = false
+            s.defog = false
+            s.fan = target
+        }
+        .Driver | .Passenger => {
+            let target = std.num.clamp(e.value, LOW, HIGH)
+            if s.driver != target && (s.synced || e.action is .Driver) { s.driver = target }
+            if s.passenger != target && (s.synced || e.action is .Passenger) { s.passenger = target }
+        }
+        _ => {}
+    }
+}
+
+priv fn temperature(move name: str, n: i32, change: Action, color: u32, key: i32) -> bqt.Node<Action> {
+    bqt.dial<Action>(
+        label: name, number: "${n / 2}.${(n % 2) * 5}", unit: "°C",
+        range: .{ value: n, low: LOW, high: HIGH }, action: change, accent: color,
+        layout: .{transition: .{key, duration_ms: 180, easing: .EaseOut}},
+    )
+}
+
+// A windshield boost owns a temporary fan and intake override. Restore the
+// previous settings when the driver cancels it or selects another mode.
+priv fn stop_boost(mut s:CabinState) {
+    if s.defog {
+        s.defog=false
+        s.fan=s.previous
+        s.cool=s.old_cool
+        s.recirc=s.old_recirc
+        s.auto=s.old_auto
+    }
+}
+priv fn cabin_feature(mut s:CabinState,id:i32,value:i32) {
+    s.profile=false
+    if id==40 { s.enabled=!s.enabled
+            return }
+    if !s.enabled { return }
+    match id {
+        1 | 2 | 3 => s.panel=id-1
+        10 => {
+            stop_boost(mut s)
+            s.auto=!s.auto
+            if s.auto { s.fan=3
+            s.cool=true
+            s.vent=1 }
+        }
+        11 => { stop_boost(mut s)
+            s.cool=!s.cool
+            s.auto=false }
+        12 => { stop_boost(mut s)
+            s.recirc=!s.recirc }
+        13 => {
+            if s.defog { stop_boost(mut s) }
+            else {
+                s.old_cool=s.cool
+                s.old_auto=s.auto
+                s.old_recirc=s.recirc
+                s.previous=s.fan
+                s.auto=false
+                s.fan=6
+                s.defog=true
+                s.cool=true
+                s.recirc=false
+            }
+        }
+        14 => s.driver_heat=(s.driver_heat+1)%4
+        15 => s.passenger_heat=(s.passenger_heat+1)%4
+        16 => s.wheel=!s.wheel
+        17 => s.clean=!s.clean
+        18 => { s.vent=(s.vent+1)%3
+            s.auto=false }
+        19 => {
+            s.memory_d=s.driver
+            s.memory_p=s.passenger
+            s.memory_f=s.fan
+            s.memory_sync=s.synced
+            s.profile=true
+        }
+        20 => {
+            stop_boost(mut s)
+            s.driver=s.memory_d
+            s.passenger=s.memory_p
+            s.fan=s.memory_f
+            s.synced=s.memory_sync
+            s.auto=false
+        }
+        23 => { s.driver_heat=0
+            s.passenger_heat=0 }
+        21 => s.driver_heat=std.num.clamp(value,0,3)
+        22 => s.passenger_heat=std.num.clamp(value,0,3)
+        _ => {}
+    }
+}
+
+priv const CAR_BG:u32=0xff0b1017
+priv const CAR_SURFACE:u32=0xff151d27
+priv const CAR_DIM:u32=0xff9caebe
+priv const CAR_HEAT:u32=0xffffac76
+
+priv fn cabin_bar(s:CabinState) -> bqt.Node<Action> {
+    let a=bqt.art()
+    bqt.box(mut a,0.0,0.0,1120.0,84.0,0.0,CAR_BG)
+    bqt.dot(mut a,45.0,40.0,7.5,0xffffcd84)
+    for i in 0..8 {
+        let (v,u)=std.f64.sin_cos(i.to_f64()*std.f64.PI/4.0)
+        bqt.line(mut a,45.0+11.0*u,40.0+11.0*v,45.0+15.0*u,40.0+15.0*v,1.9,0xffffcd84)
+    }
+    bqt.word(mut a,72.0,20.0,90.0,40.0,"18 °C",.{size:21.0,weight:600.0})
+    bqt.word(mut a,141.0,20.0,90.0,40.0,"Outside",.{size:16.0,ink:CAR_DIM})
+    for i in 0..3i32 {
+        let x=329.0+i.to_f64()*154.0
+        let active=s.panel==i
+        let name=match i {0=>"Climate",1=>"Seats",_=>"Air quality"}
+        bqt.word(mut a,x,10.0,154.0,60.0,name,.{size:19.0,weight:600.0,align:.Center,ink:if active { ICE } else { CAR_DIM }})
+        if active { bqt.box(mut a,x+29.0,72.0,96.0,3.0,1.5,ICE) }
+        if s.enabled { bqt.hotspot(mut a,x,9.0,154.0,60.0,i+1) }
+    }
+    let on=if s.enabled { ICE } else { CAR_DIM }
+    bqt.box(mut a,963.0,15.0,126.0,50.0,25.0,0xff1a2530)
+    bqt.dot(mut a,996.0,41.0,10.0,on)
+    bqt.dot(mut a,996.0,41.0,7.9,0xff1a2530)
+    bqt.box(mut a,991.0,27.0,10.0,9.0,2.0,0xff1a2530)
+    bqt.line(mut a,996.0,28.0,996.0,39.0,2.5,on)
+    bqt.word(mut a,1018.0,15.0,68.0,50.0,if s.enabled {"On"} else {"Off"},.{size:18.0,ink:on,weight:600.0})
+    bqt.hotspot(mut a,963.0,15.0,126.0,50.0,40)
+    bqt.line(mut a,30.0,76.0,1090.0,76.0,1.0,LINE)
+    board(move a,1120.0,84.0,.{basis:84.0})
+}
+
+priv fn car_seat(mut a:bqt.Art,x:f64,y:f64,heat:i32) {
+    let warm=heat>0
+    if warm { bqt.glow(mut a,x+34.0,y+45.0,59.0,0x34ff9356) }
+    bqt.box(mut a,x,y,68.0,92.0,17.0,if warm {0xff59473e} else {0xff394450})
+    bqt.box(mut a,x+2.0,y+2.0,64.0,87.0,16.0,0xff202c38)
+    bqt.box(mut a,x+10.0,y+5.0,48.0,63.0,11.0,if warm {0xff46362f} else {0xff2b3745})
+    for j in 0..5i32 {
+        let yy=y+12.0+10.0*j.to_f64()
+        bqt.line(mut a,x+16.0,yy,x+52.0,yy,1.0,if warm {0xff845840} else {0xff49525e})
+    }
+    bqt.box(mut a,x+12.0,y+65.0,44.0,24.0,9.0,0xff141c26)
+    bqt.box(mut a,x+14.0,y+66.0,40.0,20.0,8.0,0xff35424e)
+    for j in 0..3i32 {
+        bqt.box(mut a,x+19.0+j.to_f64()*11.0,y+72.0,7.0,7.0,3.5,if j<heat { CAR_HEAT } else { 0xff697580 })
+    }
+}
+priv fn car_plan(s:CabinState) -> bqt.Node<Action> {
+    let a=bqt.art()
+    bqt.glow(mut a,170.0,174.0,161.0,0x1366b7e0)
+    // Roof cutaway with paired sills, glazed windshield, seats and vent paths.
+    bqt.curve(mut a,[72.0,304.0,52.0,247.0,53.0,107.0,72.0,56.0,94.0,5.0,246.0,5.0,268.0,56.0,287.0,107.0,288.0,247.0,268.0,304.0,241.0,326.0,99.0,326.0,72.0,304.0],0.0,0xff1c2836)
+    bqt.curve(mut a,[72.0,304.0,52.0,247.0,53.0,107.0,72.0,56.0,94.0,5.0,246.0,5.0,268.0,56.0,287.0,107.0,288.0,247.0,268.0,304.0,241.0,326.0,99.0,326.0,72.0,304.0],2.5,0xff465666)
+    bqt.curve(mut a,[75.0,81.0,103.0,40.0,237.0,40.0,265.0,81.0,265.0,99.0,260.0,117.0,251.0,130.0,196.0,115.0,144.0,115.0,89.0,130.0,80.0,117.0,75.0,99.0,75.0,81.0],0.0,if s.defog {0xff855336} else {0xff344b61})
+    bqt.curve(mut a,[80.0,83.0,105.0,44.0,235.0,44.0,260.0,83.0],2.0,0xff879ba9)
+    bqt.curve(mut a,[86.0,98.0,105.0,67.0,235.0,67.0,254.0,98.0],1.0,0xff59758e)
+    bqt.box(mut a,76.0,126.0,188.0,171.0,28.0,0xff0c141e)
+    for i in 0..2i32 {
+        let x=if i==0 {86.0} else {186.0}
+        let rail=if i==0 {68.0} else {266.0}
+        bqt.box(mut a,rail,120.0,6.0,150.0,3.0,0xff546776)
+        bqt.box(mut a,if i==0 {46.0} else {272.0},118.0,22.0,9.0,4.5,0xff647685)
+        car_seat(mut a,x,154.0,if i==0 {s.driver_heat} else {s.passenger_heat})
+        bqt.hotspot(mut a,x-3.0,151.0,74.0,98.0,14+i)
+        bqt.box(mut a,x,258.0,68.0,27.0,9.0,0xff293746)
+        for j in 0..3i32 {
+            let fx=x+18.0+16.0*j.to_f64()
+            let end=if s.defog {62.0} else {121.0+6.0*s.fan.to_f64()+15.0*s.vent.to_f64()}
+            if s.fan>0 {
+                let ink=if s.defog { CAR_HEAT } else if i==0 { ICE } else { 0xffffc396 }
+                bqt.curve(mut a,[fx,113.0,fx-13.0,123.0,fx+13.0,end-8.0,fx,end],6.0,ink&0x26ffffff)
+                bqt.curve(mut a,[fx,113.0,fx-13.0,123.0,fx+13.0,end-8.0,fx,end],1.7,ink)
+            }
+        }
+    }
+    bqt.word(mut a,0.0,325.0,340.0,30.0,if s.defog {"Windshield boost"} else if s.fan==0 {"Fan off"} else {match s.vent {0=>"Upper vents",1=>"Upper + footwell",_=>"Footwell"}},.{align:.Center,ink:CAR_DIM,size:16.0})
+    board(move a,340.0,360.0,.{basis:340.0})
+}
+
+priv fn cabin_ctl(move name:str,id:i32,lit:bool,color:u32) -> bqt.Node<Action> {
+    pad(move name,id,if lit {0xff263746} else {0xff19222c},if lit {color} else {CAR_DIM},17.0,.{radius:13.0})
+}
+priv fn cabin_seat_side(s:CabinState,left:bool) -> bqt.Node<Action> {
+    let heat=if left {s.driver_heat} else {s.passenger_heat}
+    bqt.column<Action>([
+        bqt.text<Action>(if left {"Driver seat"} else {"Passenger seat"},.{size:24.0,weight:600.0},basis:40.0),
+        bqt.text<Action>(match heat {0=>"Off",1=>"Low",2=>"Medium",_=>"High"},.{size:48.0,ink:CAR_HEAT,weight:500.0},basis:80.0),
+        bqt.segments<Action>(["Off","1","2","3"],heat,act(if left {21} else {22}),CAR_HEAT,basis:58.0),
+        bqt.space<Action>(basis:18.0),
+        if left {cabin_ctl(if s.wheel {"Heated wheel on"} else {"Heat steering wheel"},16,s.wheel,CAR_HEAT)}
+        else {cabin_ctl("Both seats off",23,false,CAR_DIM)},
+    ],gap:8.0,inset_x:28.0,inset_y:33.0,radius:20.0,background:CAR_SURFACE)
+}
+priv fn cabin_air(s:CabinState) -> bqt.Node<Action> {
+    let inside:i32=if s.clean {4} else {12}
+    let pts: Vec<f64> = if s.clean { [0.7,0.64,0.75,0.44,0.25,0.23,0.05,-0.45,-0.58,-0.74,-0.67,-0.71] }
+        else { [0.7,0.64,0.75,0.44,0.25,0.23,0.05,0.14,0.26,-0.11,-0.25,-0.19] }
+    bqt.row<Action>([
+        bqt.column<Action>([
+            bqt.text<Action>("Cabin particles    /    PM2.5",.{size:20.0,ink:CAR_DIM},basis:34.0),
+            bqt.text<Action>("${inside} µg/m³",.{size:52.0,weight:600.0,ink:0xff9fefd3},basis:76.0),
+            bqt.sparkline<Action>(move pts,true,0xff9fefd3,inset_x:8.0,inset_y:10.0),
+            bqt.text<Action>("30 min ago                                                                Now",.{size:15.0,ink:CAR_DIM},basis:30.0),
+        ],background:CAR_SURFACE,inset_x:30.0,inset_y:20.0,radius:22.0),
+        bqt.column<Action>([
+            bqt.text<Action>("Intake & filtration",.{size:23.0,weight:600.0},basis:44.0),
+            bqt.text<Action>("Outside    27 µg/m³",.{size:19.0,ink:CAR_DIM},basis:32.0),
+            bqt.text<Action>("Filter life    84%",.{size:19.0,ink:CAR_DIM},basis:32.0),
+            bqt.progress<Action>(.{value:84,high:100},0xff9fefd3,basis:19.0),
+            bqt.space<Action>(basis:12.0),
+            cabin_ctl(if s.clean {"Purifier on"} else {"Start purifier"},17,s.clean,0xff9fefd3),
+            cabin_ctl(if s.recirc {"Recirculating"} else {"Outside air"},12,s.recirc,ICE)
+        ],basis:412.0,gap:9.0,inset_x:28.0,inset_y:22.0,background:CAR_SURFACE,radius:22.0),
+    ],gap:24.0,inset_y:10.0,inset_x:32.0)
+}
+
+priv fn cabin_view(s:CabinState) -> bqt.Node<Action> {
+    if !s.enabled {
+        return bqt.column<Action>([
+            cabin_bar(s),
+            bqt.space<Action>(.{}),
+            bqt.text<Action>("Climate is off",.{size:47.0,align:.Center},basis:76.0),
+            bqt.text<Action>("Temperature preferences saved",.{size:20.0,ink:CAR_DIM,align:.Center},basis:50.0),
+            bqt.row<Action>([cabin_ctl("Resume climate",40,true,ICE)],basis:68.0,inset_x:410.0),
+            bqt.space<Action>(.{}),
+        ],background:CAR_BG)
+    }
+    let main=if s.panel==2 {cabin_air(s)} else {
+        bqt.row<Action>([
+            if s.panel==0 {temperature("Driver",s.driver,.Driver,ICE,1)} else {cabin_seat_side(s,true)},
+            car_plan(s),
+            if s.panel==0 {temperature("Passenger",s.passenger,.Passenger,if s.synced { ICE } else { CAR_HEAT },2)} else {cabin_seat_side(s,false)},
+        ],gap:14.0,inset_x:28.0,inset_y:6.0)
+    }
+    bqt.column<Action>([
+        cabin_bar(s),move main,
+        bqt.row<Action>([
+            bqt.icon<Action>(.Fan,ICE,34.0,basis:36.0),
+            bqt.text<Action>("Fan   ${s.fan}",.{size:21.0,weight:600.0},basis:95.0),
+            bqt.steps<Action>(.{value:s.fan,high:LEVELS},.Fan,ICE,transition:.{key:4,duration_ms:150,easing:.EaseOut}),
+            bqt.space<Action>(basis:35.0),
+            bqt.toggle<Action>("Sync",s.synced,.Sync,ICE,basis:145.0,transition:.{key:3,duration_ms:180,easing:.EaseInOut}),
+        ],basis:88.0,inset_x:51.0,gap:16.0),
+        bqt.row<Action>([
+            cabin_ctl("Auto",10,s.auto,ICE),
+            cabin_ctl("A/C",11,s.cool,ICE),
+            cabin_ctl("Airflow",18,!s.defog,ICE),
+            cabin_ctl("Recirculate",12,s.recirc,ICE),
+            cabin_ctl("Defrost",13,s.defog,CAR_HEAT),
+            cabin_ctl(if s.profile {"Saved"} else {"Save preset"},19,s.profile,ICE),
+            cabin_ctl("Recall",20,false,ICE),
+        ],basis:98.0,gap:10.0,inset_y:18.0,inset_x:28.0,background:CAR_SURFACE),
+    ],background:CAR_BG)
+}
+
+test "windshield override, seat levels and driver profile are independent" {
+    let s=CabinState {}
+    cabin_feature(mut s,19,0)
+    cabin_feature(mut s,13,0)
+    assert s.defog && s.fan==6
+    cabin_feature(mut s,13,0)
+    assert !s.defog && s.fan==3
+    cabin_feature(mut s,22,3)
+    cabin_update(mut s,.{action:.Sync,value:1})
+    cabin_feature(mut s,20,0)
+    assert !s.synced && s.passenger==46 && s.passenger_heat==3
+}

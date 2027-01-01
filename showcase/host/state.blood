@@ -1,0 +1,30 @@
+namespace app
+
+// Compiled only for development. The running generation serializes the model, never
+// references into its heap or transient control state. Fail closed on schema drift.
+@export("ui_abi")
+pub fn ui_abi() -> i32 { 7 }
+
+@export("ui_snapshot")
+pub fn ui_snapshot(id: u64, mut bytes: [u8]) -> i32 {
+    let encoded = std.hot.try_with_box<Runtime, str>(id) { s => std.json.encode(s.model) }
+    let .Some(body) = move encoded else { return -1 }
+    if bytes.len() < body.len() { return -2 }
+    for i in 0..body.len() { bytes[i] = body.byte(i) }
+    body.len().to_i32()
+}
+
+@export("ui_restore")
+pub fn ui_restore(id: u64, source: [u8]) -> i32 {
+    std.hot.try_with_box_mut<Runtime, i32>(id) { mut s =>
+        let body = std.text.from_utf8_slice(source) ?? ""
+        let parsed = try std.json.decode<State>(body)
+        if parsed is .Ok(next) {
+            if valid(next) && std.json.encode(next) == body {
+                s.model = next
+                s.dirty = true
+                1
+            } else { 0 }
+        } else { 0 }
+    } ?? -1
+}

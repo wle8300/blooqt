@@ -1,0 +1,64 @@
+namespace bqt
+
+// This fixed-width record is the only painting interface Qt needs.
+// Kinds 1..6 are rectangles, ellipses, strokes, arcs, text and radial washes.
+// Kinds 7..9 start, continue and finish a cubic path.
+@repr(C)
+pub struct Op {
+    kind: i32
+    ink: u32 = 0
+    x: f64 = 0.0
+    y: f64 = 0.0
+    w: f64 = 0.0
+    h: f64 = 0.0
+    a: f64 = 0.0
+    b: f64 = 0.0
+    c: f64 = 0.0
+    d: f64 = 0.0
+    offset: i32 = 0
+    length: i32 = 0
+}
+
+@derive(Copy)
+pub struct Rect { x: f64, y: f64, w: f64, h: f64 }
+priv struct Graphics { ops: Vec<Op>, text: str }
+
+priv fn rect(x: f64, y: f64, w: f64, h: f64) -> Rect { Rect { x, y, w, h } }
+priv fn centered(r: Rect, w: f64, h: f64) -> Rect {
+    rect(r.x + (r.w - w)/2.0, r.y + (r.h - h)/2.0, w, h)
+}
+priv fn contains(r: Rect, x: f64, y: f64) -> bool {
+    x >= r.x && y >= r.y && x < r.x + r.w && y < r.y + r.h
+}
+priv fn fill(mut g: Graphics, r: Rect, ink: u32, radius: f64) {
+    if ink != 0 && r.w > 0.0 && r.h > 0.0 {
+        g.ops.push(Op { kind: 1, ink, x: r.x, y: r.y, w: r.w, h: r.h, a: radius })
+    }
+}
+priv fn circle(mut g: Graphics, x: f64, y: f64, r: f64, ink: u32) {
+    g.ops.push(circle_op(x,y,r,ink))
+}
+priv fn circle_op(x: f64, y: f64, r: f64, ink: u32) -> Op {
+    Op {kind: 2, ink, x: x - r, y: y - r, w: r*2.0, h: r*2.0}
+}
+priv fn stroke(mut g: Graphics, x: f64, y: f64, x2: f64, y2: f64, width: f64, ink: u32) {
+    g.ops.push(Op {kind: 3, ink, x, y, w: x2, h: y2, a: width})
+}
+priv fn arc(mut g: Graphics, x: f64, y: f64, radius: f64, sweep: f64, ink: u32) {
+    if sweep > 0.0 { g.ops.push(arc_op(x,y,radius,sweep,ink)) }
+}
+priv fn arc_op(x: f64, y: f64, radius: f64, sweep: f64, ink: u32) -> Op {
+    Op {kind: 4, ink, x: x-radius, y: y-radius, w: radius*2.0,
+        h: radius*2.0, a: radius*0.034, b: 144.0, c: sweep}
+}
+priv fn label(mut g: Graphics, r: Rect, text: str, f: Font, scale: f64) {
+    let offset = g.text.len().to_i32()
+    g.text.push(text)
+    g.ops.push(label_op(r,f,scale,offset,text.len().to_i32()))
+}
+priv fn label_op(r: Rect, f: Font, scale: f64, offset: i32, length: i32) -> Op {
+    let align: f64 = match f.align { .Left => 0.0, .Center => 1.0, .Right => 2.0 }
+    Op {kind: 5, ink: f.ink, x: r.x, y: r.y, w: r.w, h: r.h,
+                   a: f.size * scale, b: f.weight, c: f.tracking * scale, d: align,
+                   offset, length}
+}

@@ -1,0 +1,245 @@
+namespace showcase
+
+// Power in tenths of a kilowatt. One simulated hour changes a 10 kWh
+// battery by one percentage point for each tenth of a kilowatt of flow.
+@derive(Copy, std.Json)
+priv struct SolarState {
+    hour: i32 = 13
+    weather: i32 = 0
+    demand: i32 = 24
+    charge: i32 = 58
+    storage: bool = true
+    reserve:i32=10
+    forecast:bool=false
+    peak:bool=false
+    elapsed:i32=0
+    imports:i32=0
+    exports:i32=0
+}
+
+priv const SOLAR_SUN: u32 = 0xffffcd58
+priv const SOLAR_CELL: u32 = 0xff77e4b5
+priv const SOLAR_DIM: u32 = 0xffa3b8bf
+priv const SOLAR_BG: u32 = 0xff12222a
+
+priv fn solar_power(hour: i32, weather: i32) -> i32 {
+    let sun = std.num.clamp(6 - (if hour < 12 { 12-hour } else { hour-12 }),0,6)
+    sun * (match weather { 1 => 5, 2 => 2, _ => 9 })
+}
+
+priv fn solar_flow(s: SolarState) -> i32 {
+    if !s.storage { return 0 }
+    let delta = solar_power(s.hour,s.weather)-s.demand
+    let low = -std.num.clamp(s.charge-s.reserve,0,30)
+    let high = if s.charge > 70 { 100-s.charge } else { 30 }
+    std.num.clamp(delta,low,high)
+}
+
+priv fn solar_update(mut s: SolarState, id: i32, value: i32) {
+    match id {
+        1 => s.weather = std.num.clamp(value,0,2)
+        2 => s.hour = std.num.clamp(value,0,23)
+        3 => s.demand = std.num.clamp(value,5,60)
+        4 => s.storage = value != 0
+        5 => solar_advance(mut s)
+        6 => s.storage=!s.storage
+        7 => s.forecast=!s.forecast
+        8 => s.reserve=std.num.clamp(value,0,80)
+        9 => s.peak=!s.peak
+        10 => s.weather=0
+        11 => s.weather=1
+        12 => s.weather=2
+        13 => { for _ in 0..24 { solar_advance(mut s) } }
+        _ => {}
+    }
+}
+
+priv fn solar_kw(n: i32) -> str {
+    let p = if n<0 { -n } else { n }
+    "${p / 10}.${p % 10} kW"
+}
+
+priv fn solar_advance(mut s:SolarState) {
+    let flow=solar_flow(s)
+    let grid=solar_power(s.hour,s.weather)-s.demand-flow
+    if grid<0 {s.imports-=grid} else {s.exports+=grid}
+    s.charge+=flow
+    s.hour=(s.hour+1)%24
+    s.elapsed+=1
+}
+priv fn solar_kwh(n:i32) -> str { "${n/10}.${n%10} kWh" }
+priv fn solar_wire(mut a:bqt.Art,x:f64,y:f64,dx:f64,dy:f64,n:i32,tint:u32) {
+    let ink:u32=if n==0 {0xff384956} else {tint}
+    let sign=if n<0 { -1.0 } else { 1.0 }
+    bqt.line(mut a,x,y,x+dx,y+dy,9.0,0xff0a151e)
+    bqt.line(mut a,x,y,x+dx,y+dy,2.2,ink)
+    if n==0 { return }
+    for j in 0..3i32 {
+        let u=x+dx*(0.28+0.22*j.to_f64())
+        let v=y+dy*(0.28+0.22*j.to_f64())
+        let p=if dx>0.0 { sign } else if dx<0.0 { -sign } else { 0.0 }
+        let q=if dy>0.0 { sign } else if dy<0.0 { -sign } else { 0.0 }
+        bqt.dot(mut a,u,v,8.0,0xff12222a)
+        bqt.poly(mut a,[u-3.0*p+4.0*q,v-3.0*q+4.0*p,u+3.0*p,v+3.0*q,u-3.0*p-4.0*q,v-3.0*q-4.0*p],2.0,ink)
+    }
+}
+
+priv fn solar_diagram(mut a:bqt.Art,s:SolarState) {
+    let sun=solar_power(s.hour,s.weather)
+    let flow=solar_flow(s)
+    let grid=sun-s.demand-flow
+    for row in 0..19i32 {
+        for col in 0..33i32 {
+            bqt.dot(mut a,54.0+col.to_f64()*20.0,142.0+row.to_f64()*20.0,0.85,0xff2e414a)
+        }
+    }
+    // PV array.
+    for i in 0..10i32 { bqt.dot(mut a,179.0,210.0,90.0-i.to_f64()*6.0,0x05ffc550) }
+    let accent:u32=if sun>0 {SOLAR_SUN} else {SOLAR_DIM}
+    bqt.dot(mut a,198.0,193.0,25.0,accent)
+    for i in 0..12i32 {
+        let (dy,dx)=std.f64.sin_cos(i.to_f64()*std.f64.PI/6.0)
+        bqt.line(mut a,198.0+dx*32.0,193.0+dy*32.0,198.0+dx*39.0,193.0+dy*39.0,2.5,accent)
+    }
+    bqt.line(mut a,153.0,229.0,153.0,259.0,6.0,0xff71899e)
+    bqt.line(mut a,128.0,259.0,178.0,259.0,5.0,0xffb3c7d0)
+    bqt.poly(mut a,[115.0,196.0,209.0,196.0,189.0,245.0,95.0,245.0],0.0,0xff2c648d)
+    for i in 0..5i32 {
+        let u=115.0+i.to_f64()*23.5
+        bqt.line(mut a,u,196.0,u-20.0,245.0,1.5,0xffa7d7f2)
+    }
+    for i in 0..4i32 {
+        let u=115.0-i.to_f64()*20.0/3.0
+        let v=196.0+i.to_f64()*49.0/3.0
+        bqt.line(mut a,u,v,u+94.0,v,1.5,0xffa7d7f2)
+    }
+    sys_c(mut a,63.0,292.0,195.0,solar_kw(sun),27.0,650.0,SOLAR_SUN)
+    sys_c(mut a,63.0,323.0,195.0,"Solar array",16.0,550.0,SOLAR_DIM)
+    solar_wire(mut a,238.0,224.0,108.0,0.0,sun,SOLAR_SUN)
+    solar_wire(mut a,398.0,224.0,116.0,0.0,s.demand,0xff8bd9fb)
+    solar_wire(mut a,372.0,251.0,0.0,157.0,flow,SOLAR_CELL)
+    solar_wire(mut a,398.0,236.0,48.0,0.0,grid,0xffada6fb)
+    solar_wire(mut a,446.0,236.0,0.0,196.0,grid,0xffada6fb)
+    solar_wire(mut a,446.0,432.0,74.0,0.0,grid,0xffada6fb)
+    bqt.dot(mut a,372.0,224.0,30.0,0xff25454b)
+    bqt.dot(mut a,372.0,224.0,23.0,0xff15272e)
+    bqt.poly(mut a,[376.0,210.0,365.0,225.0,378.0,225.0,368.0,238.0],3.5,SOLAR_CELL)
+    // House with roof shadow, door, window and path.
+    bqt.box(mut a,543.0,194.0,93.0,66.0,4.0,0xff98b4c4)
+    bqt.box(mut a,548.0,196.0,71.0,64.0,2.0,0xffcbe2ec)
+    bqt.box(mut a,608.0,157.0,14.0,32.0,1.0,0xff7499b0)
+    bqt.poly(mut a,[528.0,204.0,588.0,154.0,650.0,204.0],0.0,0xff437ba0)
+    bqt.poly(mut a,[527.0,205.0,588.0,154.0,649.0,205.0],5.0,0xffa5dfff)
+    bqt.box(mut a,557.0,212.0,24.0,48.0,2.0,0xff32556e)
+    bqt.box(mut a,593.0,214.0,32.0,25.0,2.0,0xff517388)
+    for j in 0..2i32 { bqt.box(mut a,596.0+j.to_f64()*14.0,217.0,11.0,19.0,1.0,SOLAR_SUN) }
+    bqt.line(mut a,530.0,260.0,649.0,260.0,4.0,0xff719bb4)
+    sys_c(mut a,487.0,292.0,203.0,solar_kw(s.demand),27.0,650.0,0xff8bd9fb)
+    sys_c(mut a,487.0,323.0,203.0,"Home load",16.0,550.0,SOLAR_DIM)
+    // Battery energy and grid exchange.
+    bqt.box(mut a,278.0,412.0,117.0,44.0,7.0,0xff658488)
+    bqt.box(mut a,281.0,415.0,111.0,38.0,5.0,0xff11232b)
+    for k in 0..10i32 {
+        let fill=std.num.clamp(s.charge-k*10,0,10).to_f64()
+        bqt.box(mut a,286.0+k.to_f64()*10.3,420.0,8.0,28.0,1.5,0xff28434a)
+        if fill>0.0 { bqt.box(mut a,286.0+k.to_f64()*10.3,420.0,fill*0.8,28.0,1.5,SOLAR_CELL) }
+    }
+    sys_t(mut a,69.0,399.0,194.0,"${s.charge}% stored",25.0,650.0,SOLAR_CELL)
+    let label=if flow<0 {"Discharging"} else if flow>0 {"Charging"} else if !s.storage {"Bypassed"} else {"Idle"}
+    let kw=solar_kw(flow)
+    sys_t(mut a,69.0,434.0,209.0,"${label}   ${kw}",16.0,500.0,0xffe5eceb)
+    sys_t(mut a,69.0,469.0,296.0,"10 kWh battery   ·   3 kW inverter",15.0,500.0,SOLAR_DIM)
+    let pole:u32=0xffb9b7fa
+    bqt.poly(mut a,[553.0,452.0,586.0,358.0,618.0,452.0],3.0,pole)
+    for k in 0..3i32 {
+        let y=381.0+k.to_f64()*23.0
+        let span=23.0+k.to_f64()*7.0
+        bqt.line(mut a,586.0-span,y,586.0+span,y,2.5,pole)
+        bqt.line(mut a,582.0-span*0.4,y,586.0+span*0.64,y+21.0,1.8,pole)
+        bqt.line(mut a,590.0+span*0.4,y,586.0-span*0.64,y+21.0,1.8,pole)
+    }
+    let dir=if grid>0 { "Export" } else if grid<0 { "Import" } else { "Grid" }
+    let draw=solar_kw(grid)
+    sys_c(mut a,472.0,484.0,224.0,"${dir}   ${draw}",19.0,600.0,pole)
+}
+
+priv fn solar_projection(mut a:bqt.Art,s:SolarState) {
+    let p=s
+    p.imports=0
+    p.exports=0
+    let cost:i32=0
+    sys_t(mut a,51.0,147.0,425.0,"Next 24 hours",24.0,600.0,0xffeff7f7)
+    sys_r(mut a,366.0,148.0,313.0,"Fixed load and sky conditions",15.0,500.0,SOLAR_DIM)
+    for i in 0..24i32 {
+        let x=65.0+i.to_f64()*25.4
+        let sun=solar_power(p.hour,p.weather)
+        let rate=if s.peak && p.hour>=16 && p.hour<=20 {42} else {18}
+        if i%4==0 { sys_c(mut a,x-22.0,365.0,64.0,"${sys_two(p.hour)} h",13.0,550.0,SOLAR_DIM) }
+        let previous=p.imports
+        solar_advance(mut p)
+        let draw=p.imports-previous
+        cost+=rate*draw
+        bqt.box(mut a,x,181.0,18.0,164.0,3.0,if rate>18 {0xff373335} else {0xff20323a})
+        if sun>0 { bqt.box(mut a,x,345.0-sun.to_f64()*2.6,8.0,sun.to_f64()*2.6,2.0,SOLAR_SUN) }
+        if draw>0 { bqt.box(mut a,x+10.0,345.0-draw.to_f64()*2.6,8.0,draw.to_f64()*2.6,2.0,0xffafa4f4) }
+    }
+    sys_t(mut a,66.0,398.0,170.0,"Solar output",15.0,600.0,SOLAR_SUN)
+    sys_t(mut a,228.0,398.0,170.0,"Grid import",15.0,600.0,0xffafa4f4)
+    sys_r(mut a,355.0,398.0,312.0,"End charge    ${p.charge}%",16.0,550.0,SOLAR_CELL)
+    sys_tag(mut a,65.0,442.0,190.0,"IMPORTED",SOLAR_DIM)
+    sys_tag(mut a,278.0,442.0,190.0,"EXPORTED",SOLAR_DIM)
+    sys_tag(mut a,479.0,442.0,190.0,"IMPORT COST",SOLAR_DIM)
+    sys_t(mut a,65.0,480.0,190.0,solar_kwh(p.imports),24.0,650.0,0xfff3fafb)
+    sys_t(mut a,278.0,480.0,190.0,solar_kwh(p.exports),24.0,650.0,0xfff3fafb)
+    let cents=(cost+5)/10
+    let fraction=sys_two(cents%100)
+    sys_t(mut a,479.0,480.0,205.0,"USD ${cents/100}.${fraction}",24.0,650.0,SOLAR_CELL)
+}
+
+priv fn solar_view(s:SolarState) -> bqt.Node<Action> {
+    let a=bqt.art()
+    let clock=sys_two(s.hour)
+    bqt.box(mut a,0.0,0.0,1120.0,644.0,0.0,0xff09161d)
+    sys_tag(mut a,33.0,27.0,410.0,"HOUSE 01    /    ENERGY MODEL",SOLAR_DIM)
+    sys_t(mut a,32.0,63.0,350.0,"Power flow",30.0,650.0,0xfff5f8fb)
+    sys_btn(mut a,377.0,28.0,146.0,47.0,"Overview",if s.forecast {7} else {0},if !s.forecast {0xff284450} else {SOLAR_BG},0xffe8f5f5)
+    sys_btn(mut a,532.0,28.0,172.0,47.0,"24 h forecast",if s.forecast {0} else {7},if s.forecast {0xff284450} else {SOLAR_BG},0xffe8f5f5)
+    bqt.box(mut a,25.0,100.0,678.0,420.0,20.0,SOLAR_BG)
+    if s.forecast { solar_projection(mut a,s) } else { solar_diagram(mut a,s) }
+    sys_t(mut a,35.0,560.0,135.0,"${clock} h",25.0,650.0,SOLAR_SUN)
+    sys_slider(mut a,138.0,560.0,548.0,2,0,23,s.hour,SOLAR_SUN,0xff2d424f)
+    sys_t(mut a,35.0,602.0,659.0,"${s.elapsed} h elapsed     /     Imported ${solar_kwh(s.imports)}     /     Exported ${solar_kwh(s.exports)}",15.0,500.0,SOLAR_DIM)
+    bqt.box(mut a,725.0,24.0,368.0,596.0,20.0,SOLAR_BG)
+    sys_t(mut a,749.0,65.0,284.0,"Conditions",23.0,600.0,0xffeffbff)
+    for j in 0..3i32 {
+        let title=match j {0=>"Clear",1=>"Haze",_=>"Rain"}
+        sys_btn(mut a,750.0+j.to_f64()*108.0,99.0,101.0,46.0,title,10+j,if j==s.weather {SOLAR_SUN} else {0xff243843},
+            if j==s.weather {SOLAR_BG} else {0xffe1eeef})
+    }
+    sys_t(mut a,751.0,186.0,164.0,"Home load",17.0,600.0,0xffdeebf4)
+    sys_r(mut a,905.0,186.0,159.0,solar_kw(s.demand),19.0,600.0,0xffa8dafe)
+    sys_slider(mut a,760.0,223.0,296.0,3,5,60,s.demand,0xff89cefb,0xff384a54)
+    bqt.line(mut a,749.0,259.0,1068.0,259.0,1.0,0xff374b51)
+    sys_t(mut a,751.0,298.0,172.0,"Battery",20.0,600.0,0xffdeebf4)
+    sys_btn(mut a,937.0,277.0,130.0,43.0,if s.storage {"Enabled"} else {"Bypassed"},6,if s.storage {SOLAR_CELL} else {SOLAR_DIM},SOLAR_BG)
+    sys_t(mut a,751.0,355.0,230.0,"Backup reserve",16.0,550.0,SOLAR_DIM)
+    sys_r(mut a,974.0,355.0,89.0,"${s.reserve}%",19.0,600.0,SOLAR_CELL)
+    sys_slider(mut a,760.0,391.0,296.0,8,0,80,s.reserve,SOLAR_CELL,0xff384a54)
+    let tariff=if s.peak { "Peak   ·   42¢    /    16–21 h" } else {"Flat   ·   18¢ per kWh"}
+    sys_btn(mut a,750.0,431.0,318.0,48.0,tariff,9,0xff263d48,0xffc4d7e4)
+    sys_btn(mut a,750.0,540.0,318.0,55.0,if s.forecast {"Apply 24-hour plan"} else {"Advance one hour"},if s.forecast {13} else {5},SOLAR_CELL,0xff0b2a25)
+    sys_c(mut a,748.0,508.0,321.0,"Tariff applies to forecast imports.",14.0,500.0,SOLAR_DIM)
+    board(move a,1120.0,644.0,.{})
+}
+
+test "solar reserve limits night discharge and accounts for grid imports" {
+    let s=SolarState {}
+    solar_update(mut s,5,0)
+    assert s.charge==79 && s.hour==14
+    solar_update(mut s,8,70)
+    solar_update(mut s,2,22)
+    solar_update(mut s,5,0)
+    assert s.charge==70 && s.imports==15
+    solar_update(mut s,13,0)
+    assert s.elapsed==26 && s.hour==23 && s.charge>=70
+}

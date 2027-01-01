@@ -1,0 +1,226 @@
+namespace showcase
+
+// examples/gallery/app.blood adapted to the shared Action type and page router.
+
+// A one-second preview. The controls and the trace share one small value model.
+@derive(std.Json, Copy)
+priv struct GalleryState {
+    shape: i32 = 0
+    amplitude: i32 = 72
+    frequency: i32 = 3
+    cursor: i32 = 375
+    spectrum: bool = false
+    reference: bool = true
+    reference_shape: i32 = 1
+    reference_amp: i32 = 42
+    reference_freq: i32 = 2
+    reference_invert: bool = false
+    grid: bool = true
+    inverted: bool = false
+}
+
+priv const MINT: u32 = 0xff74ebc1
+priv const GOLD: u32 = 0xffffc482
+priv const MUTED: u32 = 0xff9cadbd
+priv const PANEL: u32 = 0xff19232e
+priv const DIVIDER: u32 = 0xff354350
+
+
+priv fn gallery_valid(s: GalleryState) -> bool {
+    s.shape >= 0 && s.shape <= 2 && s.amplitude >= 0 && s.amplitude <= 100 &&
+        s.frequency >= 1 && s.frequency <= 9
+}
+
+priv fn gallery_update(mut s: GalleryState, e: bqt.Event<Action>) {
+    match e.action {
+        .Shape => s.shape = std.num.clamp(e.value, 0, 2)
+        .Amplitude => s.amplitude = std.num.clamp(e.value, 0, 100)
+        .Frequency => s.frequency = std.num.clamp(e.value, 1, 9)
+        .Grid => s.grid = e.value != 0
+        .Invert => s.inverted = e.value != 0
+        .Reset => s = GalleryState {}
+        _ => {}
+    }
+}
+
+priv fn signal_feature(mut s:GalleryState,id:i32,value:i32) {
+    match id {
+        1 => s.spectrum=false
+        2 => s.spectrum=true
+        3 => s.reference=!s.reference
+        4 => {
+            s.reference=true
+            s.reference_shape=s.shape
+            s.reference_amp=s.amplitude
+            s.reference_freq=s.frequency
+            s.reference_invert=s.inverted
+        }
+        5 => s.cursor=std.num.clamp(value,0,1000)
+        6 => s.grid=!s.grid
+        7 => s.inverted=!s.inverted
+        8 => {
+            s.shape=s.reference_shape
+            s.frequency=s.reference_freq
+            s.amplitude=s.reference_amp
+            s.inverted=s.reference_invert
+        }
+        _ => {}
+    }
+}
+priv fn signal_sample(shape:i32,freq:i32,amp:i32,negative:bool,ms:i32) -> f64 {
+    let phase=((ms*freq)%1000).to_f64()/1000.0
+    let gain=amp.to_f64()/(if negative {-100.0} else {100.0})
+    gain*match shape {
+        1 => 1.0-4.0*std.f64.abs(phase-0.5)
+        2 => if phase<0.5 {1.0} else {-1.0}
+        _ => std.f64.sin(phase*2.0*std.f64.PI)
+    }
+}
+priv fn signal_harmonic(shape:i32,n:i32) -> f64 {
+    if n%2==0 { return 0.0 }
+    let k=n.to_f64()
+    match shape {
+        1=>8.0/(std.f64.PI*std.f64.PI*k*k)
+        2=>4.0/(std.f64.PI*k)
+        _=>if n==1 {1.0} else {0.0}
+    }
+}
+priv fn signal_draw(mut a:bqt.Art,s:GalleryState,ref:bool) {
+    let shape=if ref {s.reference_shape} else {s.shape}
+    let amp=if ref {s.reference_amp} else {s.amplitude}
+    let freq=if ref {s.reference_freq} else {s.frequency}
+    let inv=if ref {s.reference_invert} else {s.inverted}
+    let color=if ref {GOLD} else {MINT}
+    if s.spectrum {
+        for n in 1..=15i32 {
+            let x=63.0+43.0*(n-1).to_f64()+if ref {4.0} else {20.0}
+            let h=signal_harmonic(shape,n)*amp.to_f64()*2.34
+            if h>0.0 { bqt.box(mut a,x,363.0-h,14.0,h,3.0,color) }
+        }
+    } else {
+        let p:Vec<f64> = []
+        for i in 0..=250i32 {
+            p.push(56.0+2.6*i.to_f64())
+            p.push(213.0-150.0*signal_sample(shape,freq,amp,inv,i*4))
+        }
+        bqt.poly(mut a,move p,if ref {1.9} else {3.1},color)
+    }
+}
+priv fn signal_graph(s:GalleryState) -> bqt.Node<Action> {
+    let a=bqt.art()
+    bqt.box(mut a,0.0,0.0,740.0,410.0,16.0,0xff0a121b)
+    bqt.dot(mut a,24.0,27.0,5.0,MINT)
+    bqt.word(mut a,38.0,10.0,190.0,34.0,"CH 1     ${s.frequency} Hz",.{size:15.0,ink:MINT,weight:600.0})
+    if s.reference {
+        bqt.dot(mut a,186.0,27.0,5.0,GOLD)
+        bqt.word(mut a,200.0,10.0,188.0,34.0,"REF     ${s.reference_freq} Hz",.{size:15.0,ink:GOLD,weight:600.0})
+    }
+    let mode=if s.spectrum {"HARMONIC AMPLITUDE"} else {"100 ms / div     ·     0.25 V / div"}
+    bqt.word(mut a,397.0,10.0,308.0,34.0,mode,.{size:14.0,ink:MUTED,align:.Right})
+    for j in 0..=8i32 {
+        let y=63.0+37.5*j.to_f64()
+        if s.grid || j==8 || (j==4 && !s.spectrum) {
+            bqt.line(mut a,56.0,y,706.0,y,1.0,if j==4 && !s.spectrum {0xff566978} else {0xff1f2d3b})
+        }
+        if j%2==0 {
+            let lbl=if !s.spectrum {match j {0=>"+1.0",2=>"+0.5",4=>"0",6=>"−0.5",_=>"−1.0"}}
+                else { match j {0=>"1.28",2=>"0.96",4=>"0.64",6=>"0.32",_=>"0"} }
+            bqt.word(mut a,3.0,y-12.0,44.0,24.0,lbl,.{ink:MUTED,align:.Right,size:13.0})
+        }
+    }
+    if s.spectrum {
+        for j in 1..=15i32 {
+            bqt.word(mut a,59.0+43.0*(j-1).to_f64(),372.0,42.0,26.0,"H${j}",.{ink:MUTED,size:13.5,align:.Center})
+        }
+    } else {
+        for i in 0..=10i32 {
+            let x=56.0+65.0*i.to_f64()
+            if s.grid { bqt.line(mut a,x,63.0,x,363.0,1.0,0xff1f2d3b) }
+            if i%2==0 { bqt.word(mut a,x-32.0,372.0,64.0,26.0,"${i*100} ms",.{ink:MUTED,size:13.0,align:.Center}) }
+        }
+    }
+    if s.reference { signal_draw(mut a,s,true) }
+    signal_draw(mut a,s,false)
+    if !s.spectrum {
+        let x=56.0+s.cursor.to_f64()*0.65
+        let y=213.0-150.0*signal_sample(s.shape,s.frequency,s.amplitude,s.inverted,s.cursor)
+        for i in 0..30 { bqt.line(mut a,x,63.0+10.0*i.to_f64(),x,68.0+10.0*i.to_f64(),1.3,0xffd4def6) }
+        bqt.poly(mut a,[x-6.0,55.0,x+6.0,55.0,x,65.0],0.0,0xffd4def6)
+        bqt.dot(mut a,x,y,8.0,0xff102b2c)
+        bqt.dot(mut a,x,y,5.5,MINT)
+        bqt.drag(mut a,56.0,54.0,650.0,318.0,5,0,1000,s.cursor)
+    }
+    board(move a,740.0,410.0,.{})
+}
+priv fn signal_metric(move name:str,move value:str,ink:u32) -> bqt.Node<Action> {
+    bqt.column<Action>([
+        bqt.text<Action>(move name,.{size:13.0,tracking:1.2,weight:600.0,ink:MUTED},basis:27.0),
+        bqt.text<Action>(move value,.{size:23.0,weight:600.0,ink},basis:38.0),
+    ],inset_y:10.0)
+}
+priv fn signal_control(move title:str,move value:str,r:bqt.Range,action:Action) -> bqt.Node<Action> {
+    bqt.column<Action>([
+        bqt.row<Action>([
+            bqt.text<Action>(move title,.{size:17.5},.{}),
+            bqt.text<Action>(move value,.{size:20.0,weight:600.0,ink:MINT,align:.Right},basis:120.0),
+        ],basis:30.0),
+        bqt.slider<Action>(r,action,MINT,transition:.{key:if action is .Amplitude {2} else {3},duration_ms:130})
+    ],basis:76.0)
+}
+priv fn signal_mode(move name:str,id:i32,active:bool) -> bqt.Node<Action> {
+    pad(move name,id,if active {0xff244942} else {0xff1b2734},if active {MINT} else {0xffc6d4dd},16.0,.{radius:10.0})
+}
+priv fn gallery_view(s:GalleryState) -> bqt.Node<Action> {
+    let factor = match s.shape { 1 => 0.577350269, 2 => 1.0, _ => 0.707106781 }
+    let rms = std.f64.round(s.amplitude.to_f64()*factor*10.0).to_i32()
+    let period = std.f64.round(1000.0/s.frequency.to_f64()).to_i32()
+    let v=std.f64.round(1000.0*signal_sample(s.shape,s.frequency,s.amplitude,s.inverted,s.cursor)).to_i32()
+    bqt.column<Action>([
+        bqt.row<Action>([
+            bqt.sparkline<Action>([0.0,0.0,0.75,-0.85,0.95,-0.4,0.0,0.0],false,MINT,basis:52.0,inset_y:8.0),
+            bqt.text<Action>("Signal Studio",.{size:26.0,weight:650.0},basis:234.0),
+            signal_mode("Scope",1,!s.spectrum),
+            signal_mode("Spectrum",2,s.spectrum),
+            bqt.space<Action>(basis:60.0),
+            signal_mode("Capture ref",4,false),
+            signal_mode("Recall ref",8,false),
+            bqt.pad<Action>("Reset",.Reset,0xff1b2734,MUTED,16.0,basis:107.0,radius:10.0),
+        ],basis:50.0,gap:12.0),
+        bqt.row<Action>([
+            bqt.column<Action>([
+                signal_graph(s),
+                bqt.row<Action>([
+                    signal_metric("PERIOD","${period} ms",0xffedf4fc),
+                    signal_metric("PEAK–PEAK","${s.amplitude*20} mV",MINT),
+                    signal_metric(if s.spectrum {"FUNDAMENTAL"} else {"CURSOR"},if s.spectrum {"${s.frequency} Hz"} else {"${s.cursor} ms"},0xffedf4fc),
+                    signal_metric(if s.spectrum {"PHASE"} else {"SAMPLE"},if s.spectrum {if s.inverted {"180°"} else {"0°"}} else {"${v} mV"},GOLD),
+                ],basis:96.0,inset_x:22.0,inset_y:5.0,background:PANEL,radius:16.0),
+            ],gap:14.0),
+            bqt.column<Action>([
+                bqt.text<Action>("Waveform",.{size:20.0,weight:600.0},basis:31.0),
+                bqt.segments<Action>(["Sine","Triangle","Square"],s.shape,.Shape,MINT,basis:52.0),
+                bqt.space<Action>(basis:1.0,background:DIVIDER),
+                signal_control("Amplitude","${s.amplitude*10} mV",.{value:s.amplitude,high:100},.Amplitude),
+                signal_control("Frequency","${s.frequency} Hz",.{value:s.frequency,low:1,high:9},.Frequency),
+                bqt.row<Action>([signal_mode("Grid",6,s.grid),signal_mode("Invert",7,s.inverted)],basis:46.0,gap:8.0),
+                bqt.checkbox<Action>("Reference trace",s.reference,act(3),GOLD,basis:44.0),
+                bqt.row<Action>([
+                    bqt.text<Action>("RMS",.{size:15.0,tracking:1.5,ink:MUTED},.{}),
+                    bqt.text<Action>("${rms} mV",.{size:20.0,weight:600.0,ink:MINT,align:.Right},basis:144.0),
+                ],basis:30.0),
+                bqt.progress<Action>(.{value:rms,high:1000},MINT,transition:.{key:1,duration_ms:160}),
+            ],basis:327.0,gap:13.0,inset_x:22.0,inset_y:22.0,radius:18.0,background:PANEL)
+        ],gap:18.0),
+    ],inset_x:24.0,inset_y:22.0,gap:19.0,background:0xff101923)
+}
+
+test "stored reference stays fixed while editing the generator" {
+    let s=GalleryState {}
+    signal_feature(mut s,4,0)
+    gallery_update(mut s,.{action:.Shape,value:2})
+    signal_feature(mut s,5,500)
+    assert signal_sample(s.shape,1,72,false,s.cursor)<0.0
+    assert signal_harmonic(2,2)==0.0 && signal_harmonic(2,3)>0.4
+    signal_feature(mut s,8,0)
+    assert s.shape==0 && gallery_valid(s)
+}

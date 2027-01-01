@@ -1,0 +1,169 @@
+namespace showcase
+
+priv fn monogram(mut a:bqt.Art,x:f64,y:f64,key:i32) {
+    let colors:[u32;20]=[0xff24415a,0xff143e38,0xffc4f565,0xff223049,0xff234b78,
+        0xffff7d60,0xff503e72,0xfff5f2e2,0xffffd55a,0xfff5ae76,
+        0xff244f54,0xffedc698,0xffc7e6ac,0xffd4e0e5,0xff7865dd,
+        0xffb0dec2,0xff345bea,0xff64488c,0xffff8f52,0xffffdc63]
+    let bg=colors[key.to_u64()]
+    let dark:u32=0xff18222e
+    let paper:u32=0xfffaf9f1
+    bqt.box(mut a,x,y,56.0,56.0,15.0,bg)
+    let cx=x+28.0
+    let cy=y+28.0
+    match key {
+        0 => {
+            bqt.dot(mut a,cx,cy,18.5,ICE)
+            bqt.dot(mut a,cx,cy,16.0,bg)
+            bqt.box(mut a,cx-13.0,cy+11.0,26.0,10.0,1.0,bg)
+            bqt.line(mut a,cx,cy,cx+9.0,cy-10.0,3.5,paper)
+            bqt.dot(mut a,cx,cy,4.0,paper)
+        }
+        1 => bqt.curve(mut a,[x+7.0,cy,x+22.0,y-22.0,x+34.0,y+80.0,x+49.0,cy],3.5,MINT)
+        2 => bqt.poly(mut a,[x+11.0,y+40.0,x+20.0,y+16.0,x+30.0,y+13.0,x+44.0,y+26.0,x+38.0,y+32.0,x+32.0,y+26.0,x+19.0,y+43.0,x+11.0,y+40.0],3.7,dark)
+        3 => {
+            for j in 0..4i32 {
+                let h=match j {0=>19.0,1=>30.0,2=>24.0,_=>13.0}
+                bqt.box(mut a,x+11.0+9.0*j.to_f64(),y+43.0-h,6.0,h,2.0,if j<2 {MINT} else {0xffff9976})
+            }
+        }
+        4 => {
+            bqt.curve(mut a,[x+12.0,y+43.0,x+39.0,y+43.0,x+17.0,y+13.0,x+44.0,y+13.0],3.0,paper)
+            bqt.dot(mut a,x+12.0,y+43.0,4.0,ICE)
+            bqt.dot(mut a,x+44.0,y+13.0,4.0,ICE)
+        }
+        5 => {
+            bqt.dot(mut a,cx,cy-7.0,12.0,0xfffdcf66)
+            bqt.dot(mut a,cx-8.0,cy+6.0,12.0,0xe7f25976)
+            bqt.dot(mut a,cx+8.0,cy+6.0,12.0,0xdb6469f4)
+        }
+        6 => {
+            for j in 0..16i32 {
+                if j%3!=0 { bqt.box(mut a,x+12.0+8.0*(j%4).to_f64(),y+12.0+8.0*(j/4).to_f64(),7.5,7.5,0.0,if j%2==0 {0xfffdab76} else {paper}) }
+            }
+        }
+        7 => bqt.word(mut a,x,y,56.0,56.0,"Aa",.{size:26.0,weight:650.0,ink:dark,align:.Center,tracking:-1.0})
+        8 => {
+            for j in 0..4i32 {
+                bqt.dot(mut a,x+19.0+18.0*(j%2).to_f64(),y+19.0+18.0*(j/2).to_f64(),9.0,if j==2 {dark} else {0xffe95324})
+            }
+        }
+        9 => {
+            bqt.dot(mut a,cx+8.0,cy-9.0,7.0,0xffffe9a1)
+            bqt.poly(mut a,[x+8.0,y+42.0,x+23.0,y+18.0,x+42.0,y+42.0],0.0,0xff984735)
+            bqt.poly(mut a,[x+20.0,y+42.0,x+35.0,y+26.0,x+48.0,y+42.0],0.0,dark)
+        }
+        10 => {
+            bqt.dot(mut a,cx,cy,10.0,GOLD)
+            for j in 0..8 {
+                let (u,v)=std.f64.sin_cos(j.to_f64()*std.f64.PI/4.0)
+                bqt.line(mut a,cx+14.0*u,cy+14.0*v,cx+19.0*u,cy+19.0*v,2.7,GOLD)
+            }
+        }
+        11 => {
+            bqt.poly(mut a,[cx-9.0,y+13.0,cx+9.0,y+13.0,cx+17.0,cy+6.0,cx-17.0,cy+6.0],0.0,dark)
+            bqt.dot(mut a,cx,cy+11.0,5.0,paper)
+        }
+        12 => {
+            bqt.curve(mut a,[x+15.0,y+41.0,x+8.0,y+18.0,x+27.0,y+19.0,x+42.0,y+11.0,x+41.0,y+38.0,x+32.0,y+44.0,x+15.0,y+41.0],0.0,0xff215541)
+            bqt.line(mut a,x+12.0,y+44.0,x+33.0,y+24.0,2.0,bg)
+        }
+        13 => {
+            for j in 0..10i32 {
+                bqt.box(mut a,x+11.5+3.5*j.to_f64(),y+14.0,if j%3==1 {3.0} else {1.5},28.0,0.0,dark)
+            }
+        }
+        14 => {
+            for j in 0..3i32 { bqt.box(mut a,x+12.0+12.0*j.to_f64(),y+13.0,9.0,30.0-7.0*j.to_f64(),2.5,paper) }
+        }
+        15 => {
+            bqt.dot(mut a,cx+12.0,cy,7.5,paper)
+            bqt.dot(mut a,cx-2.0,cy,16.0,paper)
+            bqt.dot(mut a,cx-2.0,cy,12.0,0xff8b4b2d)
+            bqt.word(mut a,x-2.0,y,56.0,55.0,"♥",.{size:15.0,ink:paper,align:.Center})
+        }
+        16 => {
+            bqt.box(mut a,cx-14.0,y+10.0,28.0,30.0,7.0,paper)
+            bqt.box(mut a,cx-10.0,y+15.0,20.0,11.0,3.0,bg)
+            for j in 0..2i32 {
+                let px=cx-8.0+16.0*j.to_f64()
+                bqt.dot(mut a,px,cy+5.0,2.0,bg)
+                bqt.line(mut a,px,cy+11.0,px+(px-cx)*0.5,cy+17.0,2.5,paper)
+            }
+        }
+        17 => {
+            bqt.box(mut a,x+10.0,y+16.0,36.0,24.0,4.0,0xffefe6ff)
+            for j in 0..4i32 {bqt.dot(mut a,cx+6.0,cy-9.0+j.to_f64()*6.0,1.6,bg)}
+            bqt.poly(mut a,[x+17.0,cy-6.0,x+26.0,cy,x+17.0,cy+6.0],0.0,bg)
+        }
+        18 => {
+            bqt.dot(mut a,cx,cy,19.0,dark)
+            bqt.dot(mut a,cx,cy,16.6,bg)
+            bqt.line(mut a,cx,cy-17.0,cx,cy+17.0,2.0,dark)
+            bqt.line(mut a,cx-17.0,cy,cx+17.0,cy,2.0,dark)
+            for d in [-1.0f64,1.0] {
+                bqt.curve(mut a,[cx+d*13.0,cy-13.0,cx+d*5.0,cy-5.0,cx+d*5.0,cy+5.0,cx+d*13.0,cy+13.0],2.0,dark)
+            }
+        }
+        _ => {
+            bqt.dot(mut a,cx,cy,19.0,paper)
+            bqt.dot(mut a,cx,cy,13.0,0xffffa734)
+            for j in 0..4i32 { bqt.box(mut a,cx-9.0,cy-8.0+j.to_f64()*4.5,18.0,2.5,1.0,0xff804921) }
+        }
+    }
+}
+priv fn library(recent:i32) -> bqt.Node<Action> {
+    let a=bqt.art()
+    let actions:Vec<Action> = []
+    bqt.box(mut a,0.0,0.0,1120.0,736.0,0.0,0xff101219)
+    bqt.poly(mut a,[36.0,66.0,48.0,66.0,57.0,49.0,67.0,84.0,78.0,44.0,87.0,67.0,102.0,67.0],3.7,0xffff827d)
+    bqt.word(mut a,120.0,35.0,550.0,60.0,"BloodQt Showcase",.{size:34.0,weight:650.0,tracking:-0.8})
+    if recent>=0 {
+        bqt.word(mut a,664.0,40.0,156.0,52.0,"Continue",.{align:.Right,size:16.0,ink:0xff9faabd})
+        bqt.box(mut a,836.0,40.0,248.0,52.0,14.0,0xff293442)
+        bqt.word(mut a,836.0,40.0,248.0,52.0,demo_name(recent),.{size:17.0,weight:600.0,align:.Center,ink:ICE})
+        bqt.hotspot(mut a,836.0,40.0,248.0,52.0,recent)
+        actions.push(.Open {page:recent})
+    } else {
+        bqt.word(mut a,700.0,35.0,384.0,60.0,"20 applications",.{size:17.0,align:.Right,ink:0xffb4bfca})
+    }
+    bqt.line(mut a,36.0,113.0,1084.0,113.0,1.0,0xff303540)
+    for k in 0..20i32 {
+        let x=36.0+(k/5).to_f64()*266.0
+        let y=177.0+(k%5).to_f64()*108.0
+        if k%5==0 {
+            let name=match k {0=>"INSTRUMENTS",5=>"DESIGN",10=>"OPERATIONS",_=>"EVERYDAY"}
+            let ink:u32=match k {0=>ICE,5=>0xffc9adff,10=>MINT,_=>GOLD}
+            bqt.word(mut a,x+2.0,126.0,250.0,44.0,name,.{size:14.0,weight:600.0,tracking:1.6,ink})
+        }
+        bqt.box(mut a,x,y,250.0,96.0,15.0,if recent==k {0xff2a3644} else {0xff1d212b})
+        monogram(mut a,x+15.0,y+20.0,k)
+        bqt.word(mut a,x+85.0,y+17.0,161.0,34.0,demo_name(k),.{size:17.5,weight:600.0,tracking:-0.3})
+        let category=match k {
+            0=>"Vehicle comfort",1=>"Waveform lab",2=>"Race analysis",3=>"Channel strips",4=>"Motion curves",
+            5=>"Color palettes",6=>"Sprite workshop",7=>"Font laboratory",8=>"Generative prints",9=>"Image framing",
+            10=>"Energy monitor",11=>"Lighting scenes",12=>"Irrigation",13=>"Sorting station",14=>"Project planning",
+            15=>"Point of sale",16=>"Rail tickets",17=>"Box office",18=>"Basketball",_=>"Kitchen planner"
+        }
+        bqt.word(mut a,x+85.0,y+49.0,160.0,26.0,category,.{size:14.0,ink:0xffa5b1c4})
+        bqt.hotspot(mut a,x,y,250.0,96.0,k)
+        actions.push(.Open {page:k})
+    }
+    bqt.interactive<Action>(move a,1120.0,736.0,move actions,background:0xff101219)
+}
+
+priv fn toolbar(page:i32) -> bqt.Node<Action> {
+    let pale:u32=0xffc5cddb
+    let tint:u32=0xff202631
+    bqt.row<Action>([
+        bqt.pad<Action>("‹   Library",.Home,tint,pale,17.0,basis:124.0,radius:11.0),
+        bqt.space<Action>(basis:8.0),
+        bqt.text<Action>(demo_name(page),.{size:21.0,weight:600.0},.{}),
+        bqt.pad<Action>("‹",.PreviousApp,tint,pale,26.0,basis:50.0,radius:11.0),
+        bqt.text<Action>("${page+1} / 20",.{size:15.0,ink:pale,align:.Center},basis:72.0),
+        bqt.pad<Action>("›",.NextApp,tint,pale,26.0,basis:50.0,radius:11.0),
+        bqt.space<Action>(basis:9.0),
+        bqt.pad<Action>("Present",.Solo,0xffb9deff,0xff122234,17.0,basis:126.0,radius:11.0),
+        bqt.pad<Action>("Restart",.Restart,tint,pale,16.0,basis:110.0,radius:11.0),
+    ],basis:76.0,inset_x:24.0,inset_y:15.0,gap:10.0)
+}

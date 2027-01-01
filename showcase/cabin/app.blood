@@ -1,0 +1,76 @@
+namespace cabin
+
+priv const LOW: i32 = 32
+priv const HIGH: i32 = 60
+priv const LEVELS: i32 = 6
+priv const ICE: u32 = 0xff91e5ff
+priv const LINE: u32 = 0xff29343e
+
+// Temperatures are half-degrees. The model contains no Qt objects or event codes.
+@derive(Copy, Eq, std.Json)
+priv struct State { driver: i32 = 41, passenger: i32 = 46, synced: bool = false, fan: i32 = 3 }
+
+@derive(Copy, Eq)
+priv enum Action { Driver, Passenger, Sync, Fan }
+
+priv fn valid(s: State) -> bool {
+    s.driver >= LOW && s.driver <= HIGH && s.passenger >= LOW && s.passenger <= HIGH &&
+    (!s.synced || s.driver == s.passenger) && s.fan >= 0 && s.fan <= LEVELS
+}
+
+priv fn window() -> bqt.Window { bqt.Window { title: "Cabin climate" } }
+
+priv fn update(mut s: State, e: bqt.Event<Action>) {
+    match e.action {
+        .Sync => {
+            s.synced = !s.synced
+            if s.synced && s.passenger != s.driver { s.passenger = s.driver }
+        }
+        .Fan => {
+            let target = std.num.clamp(e.value, 0, LEVELS)
+            if s.fan != target { s.fan = target }
+        }
+        .Driver | .Passenger => {
+            let target = std.num.clamp(e.value, LOW, HIGH)
+            if s.driver != target && (s.synced || e.action is .Driver) { s.driver = target }
+            if s.passenger != target && (s.synced || e.action is .Passenger) { s.passenger = target }
+        }
+    }
+}
+
+priv fn temperature(move name: str, n: i32, change: Action, color: u32, key: i32) -> bqt.Node<Action> {
+    bqt.dial<Action>(
+        label: name, number: "${n / 2}.${(n % 2) * 5}", unit: "°C",
+        range: .{ value: n, low: LOW, high: HIGH }, action: change, accent: color,
+        layout: .{transition: .{key, duration_ms: 180, easing: .EaseOut}},
+    )
+}
+
+priv fn view(s: State) -> bqt.Node<Action> {
+    let header = bqt.row<Action>([
+        bqt.icon<Action>(.Wind, ICE, 38.0, basis: 38.0),
+        bqt.text<Action>("Cabin climate", .{size: 30.0, weight: 600.0}, .{}),
+        bqt.toggle<Action>("Sync", s.synced, .Sync, ICE, basis: 142.0,
+                           transition: .{key: 3, duration_ms: 180, easing: .EaseInOut}),
+    ], basis: 98.0, inset_x: 52.0, gap: 14.0)
+    let zones = bqt.row<Action>([
+        bqt.retain<Action>(temperature("Driver", s.driver, .Driver, 0xff79e1ff, 1), 2, s.driver),
+        bqt.column<Action>([bqt.space<Action>(background: LINE)], basis: 1.0, inset_y: 64.0),
+        bqt.retain<Action>(temperature("Passenger", s.passenger, .Passenger, 0xffffb183, 2), 3, s.passenger),
+    ], inset_x: 40.0, inset_y: 14.0)
+    let footer = bqt.row<Action>([
+        bqt.icon<Action>(.Fan, 0xffcfdae4, 34.0, basis: 34.0),
+        bqt.text<Action>("Fan speed", .{size: 21.0}, basis: 99.0),
+        bqt.text<Action>(if s.fan == 0 { "Off" } else { "${s.fan}" },
+                         .{size: 21.0, weight: 600.0, ink: ICE}, basis: 117.0),
+        bqt.steps<Action>(.{value: s.fan, high: LEVELS}, .Fan, ICE,
+                          transition: .{key: 4, duration_ms: 150, easing: .EaseOut}),
+    ], basis: 112.0, inset_x: 52.0, gap: 12.0, background: 0xff151e27)
+    bqt.column<Action>([
+        bqt.retain<Action>(move header, 1, if s.synced { 1 } else { 0 }),
+        bqt.row<Action>([bqt.space<Action>(background: LINE)], basis: 1.0, inset_x: 52.0),
+        move zones,
+        bqt.space<Action>(basis: 1.0, background: LINE),
+        bqt.retain<Action>(move footer, 4, s.fan),
+    ], background: 0xff10171e)
+}

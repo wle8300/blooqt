@@ -1,0 +1,93 @@
+namespace bqt
+
+priv fn test_dial(value: i32, key: i32) -> Node<i32> {
+    let control = dial<i32>(label: "Driver",number: "${value}",unit: "°C",
+                            range: .{value,high: 72},action: 5,accent: 0xff79e1ff,
+                            layout: .{transition: .{key,duration_ms: 200,easing: .Linear}})
+    retain<i32>(move control,key,value)
+}
+
+priv fn compare_dial(mut ui: Input<i32>, mut frame: Frame, reference: Frame, ms: f64) -> u64 {
+    set_time(mut ui,ms,true)
+    assert patch_kind(ui) == 2 && step_patch(mut ui).is_none()
+    let .Some(changes) = dial_patch(mut ui) else { assert false; return 0 }
+    assert changes.len() <= 149 && work(ui,0) == 0 && work(ui,1) == 1 && work(ui,2) == 0
+    assert work(ui,3) == frame.ops.len().to_i32() - changes.len().to_i32()
+    let last: i32 = -1
+    for change in changes {
+        assert change.index > last
+        last = change.index
+        let i = change.index.to_u64()
+        assert change.op.kind == frame.ops[i].kind
+        frame.ops[i] = change.op.clone()
+    }
+    same_frame(frame,reference)
+    changes.len()
+}
+
+test "dial patches match complete frames with focus, exact tick boundaries and retargets" {
+    let ui = input<i32>()
+    let ref = input<i32>()
+    incremental(mut ref,false)
+    let _ = frame_at(mut ui,test_dial(1,12),0.0,true)
+    let _ = frame_at(mut ref,test_dial(1,12),0.0,true)
+    let _ = route(mut ui,7,0.0,0.0)
+    let _ = route(mut ref,7,0.0,0.0)
+    let up = frame_at(mut ui,test_dial(71,12),10.0,true)
+    let _ = frame_at(mut ref,test_dial(71,12),10.0,true)
+    assert patch_kind(ref) == 0
+    for ms in [10.0f64,10.25,16.5,60.0,110.0,110.0,150.0] {
+        let full = frame_at(mut ref,test_dial(71,12),ms,true)
+        let n = compare_dial(mut ui,mut up,full,ms)
+        if ms == 10.0 { assert n == 0 }
+        assert animating(ui) && animating(ref)
+    }
+    let down = frame_at(mut ui,test_dial(1,12),165.0,true)
+    let _ = frame_at(mut ref,test_dial(1,12),165.0,true)
+    for ms in [165.0f64,170.0,203.75,365.0] {
+        let full = frame_at(mut ref,test_dial(1,12),ms,true)
+        let _ = compare_dial(mut ui,mut down,full,ms)
+        assert animating(ui) == animating(ref)
+    }
+    assert !animating(ui) && patch_kind(ui) == 0
+    let end = frame_at(mut ui,test_dial(1,12),370.0,true)
+    let full = frame_at(mut ref,test_dial(1,12),370.0,true)
+    same_frame(end,full)
+    let _ = frame_at(mut ui,test_dial(1,12),380.0,true)
+    assert work(ui,1) == 1
+}
+
+test "zero sweep insertion and removal require a complete frame" {
+    let ui = input<i32>()
+    let _ = frame_at(mut ui,test_dial(0,12),0.0,true)
+    let empty = frame_at(mut ui,test_dial(72,12),10.0,true)
+    set_time(mut ui,20.0,true)
+    assert patch_kind(ui) == 0 && dial_patch(mut ui).is_none()
+    let rising = frame_at(mut ui,test_dial(72,12),20.0,true)
+    assert rising.ops.len() == empty.ops.len()+1 && patch_kind(ui) == 2
+    set_time(mut ui,210.0,true)
+    assert dial_patch(mut ui).is_some() && !animating(ui)
+    let _ = frame_at(mut ui,test_dial(0,12),220.0,true)
+    set_time(mut ui,420.0,true)
+    assert dial_patch(mut ui).is_none()
+    let done = frame_at(mut ui,test_dial(0,12),420.0,true)
+    assert !animating(ui) && done.ops.len() == empty.ops.len()
+}
+
+test "dial patches decline simultaneous motion, invalid geometry, input and disabled motion" {
+    let ui = input<i32>()
+    let _ = frame_at(mut ui,row<i32>([test_dial(2,12),test_dial(17,13)],.{}),0.0,true)
+    let _ = frame_at(mut ui,row<i32>([test_dial(17,12),test_dial(25,13)],.{}),10.0,true)
+    assert animating(ui) && patch_kind(ui) == 0 && dial_patch(mut ui).is_none()
+    let _ = frame_at(mut ui,test_dial(72,12),30.0,true)
+    set_time(mut ui,100.0,true)
+    ui.faces.entries.clear()
+    assert dial_patch(mut ui).is_none()
+    let _ = frame_at(mut ui,test_dial(72,12),100.0,true)
+    assert patch_kind(ui) == 2
+    let _ = route(mut ui,6,200.0,60.0)
+    assert patch_kind(ui) == 0 && dial_patch(mut ui).is_none()
+    let _ = frame_at(mut ui,test_dial(72,12),110.0,true)
+    set_time(mut ui,120.0,false)
+    assert patch_kind(ui) == 0 && dial_patch(mut ui).is_none()
+}

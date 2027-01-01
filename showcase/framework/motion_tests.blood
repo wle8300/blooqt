@@ -1,0 +1,137 @@
+namespace bqt
+
+priv fn frame_at(mut ui: Input<i32>, move node: Node<i32>, ms: f64, enabled: bool) -> Frame {
+    set_time(mut ui, ms, enabled)
+    render(mut ui, move node, .{title: "", width: 400, height: 80}, 400.0, 80.0)
+}
+
+priv fn meter(value: i32) -> Node<i32> {
+    progress<i32>(.{value, high: 100}, 0xffffffff,
+                  transition: .{key: 1, duration_ms: 200, easing: .Linear})
+}
+
+test "first presentation is immediate and interrupted progress starts at the interpolated value" {
+    let ui = input<i32>()
+    let first = frame_at(mut ui,meter(25),0.0,true)
+    assert first.ops[1].w == 100.0 && !animating(ui)
+    let start = frame_at(mut ui,meter(75),10.0,true)
+    assert start.ops[1].w == 100.0 && animating(ui)
+    let mid = frame_at(mut ui,meter(75),110.0,true)
+    assert mid.ops[1].w == 200.0 && animating(ui)
+    // Retarget between frames. At 160 ms the first tween has reached 62.5%.
+    let turn = frame_at(mut ui,meter(0),160.0,true)
+    assert turn.ops[1].w == 250.0 && animating(ui)
+    let back = frame_at(mut ui,meter(0),260.0,true)
+    assert back.ops[1].w == 125.0 && animating(ui)
+    let done = frame_at(mut ui,meter(0),360.0,true)
+    assert done.ops.len() == 1 && !animating(ui)
+}
+
+test "reduced motion snaps to the target and a returning key starts fresh" {
+    let ui = input<i32>()
+    let _ = frame_at(mut ui,meter(20),0.0,true)
+    let _ = frame_at(mut ui,meter(80),10.0,true)
+    let instant = frame_at(mut ui,meter(80),20.0,false)
+    assert instant.ops[1].w == 320.0 && !animating(ui)
+    let _ = frame_at(mut ui,meter(80),30.0,true)
+    let _ = frame_at(mut ui,meter(20),40.0,true)
+    assert animating(ui)
+    let _ = frame_at(mut ui,space<i32>(.{}),60.0,true)
+    let restored = frame_at(mut ui,meter(75),80.0,true)
+    assert restored.ops[1].w == 300.0 && !animating(ui)
+}
+
+priv fn switch_at(checked: bool) -> Node<i32> {
+    toggle<i32>("Sync",checked,7,0xff91e5ff,
+                transition: .{key: 3, duration_ms: 180, easing: .EaseInOut})
+}
+
+test "toggle track and knob transition while input already targets the new model" {
+    let ui = input<i32>()
+    let off = frame_at(mut ui,switch_at(false),10.0,true)
+    let _ = frame_at(mut ui,switch_at(true),20.0,true)
+    let mid = frame_at(mut ui,switch_at(true),110.0,true)
+    let on = frame_at(mut ui,switch_at(true),200.0,true)
+    assert off.ops[1].x < mid.ops[1].x && mid.ops[1].x < on.ops[1].x
+    assert mid.ops[0].ink == tint(0xff394652,0xff91e5ff,0.5)
+    assert on.ops[0].ink == 0xff91e5ff && !animating(ui)
+    let _ = frame_at(mut ui,switch_at(false),205.0,true)
+    assert animating(ui)
+    let _ = route(mut ui,1,380.0,40.0)
+    assert sent(route(mut ui,3,380.0,40.0),7,1)
+}
+
+test "stable keys survive reordering and the easing functions are independent" {
+    let clock = timeline()
+    clock.enabled = true
+    let a = Transition {key: 1, duration_ms: 200, easing: .Linear}
+    let b = Transition {key: 2, duration_ms: 200, easing: .EaseOut}
+    let _ = tween(mut clock,a,0.0,false)
+    let _ = tween(mut clock,b,1.0,false)
+    begin_motion(mut clock)
+    let _ = tween(mut clock,a,1.0,false)
+    let _ = tween(mut clock,b,0.0,false)
+    clock.ms = 100.0
+    begin_motion(mut clock)
+    assert tween(mut clock,b,0.0,false) == 0.125
+    assert tween(mut clock,a,1.0,false) == 0.5
+    assert clock.active
+}
+
+priv fn fader(value: i32) -> Node<i32> {
+    slider<i32>(.{value, high: 100},5,0xffffffff,transition: .{key: 7})
+}
+
+test "direct manipulation bypasses an active tween and release has no trailing animation" {
+    let ui = input<i32>()
+    let _ = frame_at(mut ui,fader(0),0.0,true)
+    let _ = frame_at(mut ui,fader(80),10.0,true)
+    assert animating(ui)
+    assert sent(route(mut ui,1,200.0,40.0),5,50)
+    let drag = frame_at(mut ui,fader(50),20.0,true)
+    assert drag.ops[1].w == 188.0 && !animating(ui)
+    let _ = route(mut ui,3,200.0,40.0)
+    let released = frame_at(mut ui,fader(50),30.0,true)
+    assert released.ops[1].w == 188.0 && !animating(ui)
+}
+
+priv fn welcome(duration: i32) -> Node<i32> {
+    let child = column<i32>([
+        button<i32>("Go", 1, 0xff123456, .{}),
+    ], basis: 120.0, background: 0x80224466)
+    row<i32>([
+        enter<i32>(move child,key: 19,duration_ms: duration,easing: .Linear,from_x: 40.0),
+        space<i32>(background: 0xff778899),
+    ], .{})
+}
+
+test "an entrance moves a complete subtree and its targets, leaves siblings fixed and restarts on reentry" {
+    let ui = input<i32>()
+    let first = frame_at(mut ui,welcome(200),0.0,true)
+    assert animating(ui) && first.ops[0].ink == 0x00224466 && first.ops[0].x == 40.0
+    assert first.ops[4].x == 120.0 && first.ops[4].ink == 0xff778899
+    assert !ui.controls[0].enabled
+    let half = frame_at(mut ui,welcome(200),100.0,true)
+    assert half.ops[0].ink == 0x40224466 && half.ops[0].x == 20.0
+    assert half.ops[1].ink == 0x80123456 && half.ops[1].x == 20.0
+    assert ui.controls[0].enabled && ui.controls[0].box.x == 20.0
+    let settled = frame_at(mut ui,welcome(200),200.0,true)
+    assert !animating(ui) && settled.ops[0].ink == 0x80224466 && settled.ops[0].x == 0.0
+    let _ = frame_at(mut ui,welcome(200),240.0,true)
+    assert !animating(ui)
+    let _ = frame_at(mut ui,space<i32>(.{}),250.0,true)
+    let back = frame_at(mut ui,welcome(200),260.0,true)
+    assert animating(ui) && back.ops[0].x == 40.0 && back.ops[0].ink == 0x00224466
+}
+
+test "entrances honor reduced motion and zero duration" {
+    let ui = input<i32>()
+    let first = frame_at(mut ui,welcome(200),0.0,false)
+    assert !animating(ui) && first.ops[0].x == 0.0 && first.ops[0].ink == 0x80224466
+    assert ui.controls[0].enabled
+    let _ = frame_at(mut ui,welcome(200),25.0,true)
+    assert !animating(ui)
+    let _ = frame_at(mut ui,space<i32>(.{}),30.0,true)
+    let instant = frame_at(mut ui,welcome(0),50.0,true)
+    assert !animating(ui) && instant.ops[0].x == 0.0 && instant.ops[0].ink == 0x80224466
+}

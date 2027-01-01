@@ -1,0 +1,153 @@
+namespace bqt
+
+@derive(Copy)
+pub enum Easing { Linear, EaseOut, EaseInOut }
+
+/// Give each animated control a stable positive key within its window.
+/// An omitted key or nonpositive duration applies the target immediately.
+@derive(Copy)
+pub struct Transition {
+    key: i32 = 0
+    duration_ms: i32 = 180
+    easing: Easing = .EaseOut
+}
+
+/// Offsets use design units. Fade scales the alpha of each drawing operation.
+@derive(Copy)
+pub struct Entrance {
+    key: i32
+    duration_ms: i32 = 180
+    easing: Easing = .EaseOut
+    from_x: f64 = 0.0
+    from_y: f64 = 0.0
+    fade: bool = true
+}
+
+@derive(Copy)
+priv struct Track {
+    source: f64
+    target: f64
+    start: f64
+    duration: f64
+    easing: Easing
+}
+
+@derive(Copy)
+priv enum Patch {
+    Idle,
+    Steps { run: StepRun },
+    Dial { run: DialRun },
+    Toggle { run: ToggleRun },
+}
+
+priv struct Timeline {
+    ms: f64 = 0.0
+    enabled: bool = false
+    active: bool = false
+    conflicts: i32 = 0
+    // Positive only for a single active key across all retained scopes.
+    running: i32 = 0
+    patch: Patch = .Idle
+    previous: Map<i32,Track>
+    current: Map<i32,Track>
+}
+
+priv fn timeline() -> Timeline {
+    Timeline {previous: Map.new<i32,Track>(), current: Map.new<i32,Track>()}
+}
+
+/// Supply monotonic time from the window host before rendering.
+pub fn set_time<M: Copy>(mut ui: Input<M>, ms: f64, enabled: bool) {
+    ui.timeline.ms = std.f64.max(ui.timeline.ms, ms)
+    if !enabled { ui.timeline.patch = .Idle }
+    ui.timeline.enabled = enabled
+}
+
+pub fn animating<M: Copy>(ui: Input<M>) -> bool { ui.timeline.active }
+
+/// Candidate for the next tick of an unchanged view. 1 means step colors,
+/// 2 means dial records, 3 means toggle records. Zero requests normal layout.
+pub fn patch_kind<M: Copy>(ui: Input<M>) -> i32 {
+    if ui.timeline.running <= 0 || ui.timeline.conflicts != 0 { return 0 }
+    match ui.timeline.patch {
+        .Idle => 0
+        .Steps {run: _} => 1
+        .Dial {run: _} => 2
+        .Toggle {run: _} => 3
+    }
+}
+
+// Keep the original track in current so a normal render can retarget it at
+// any timestamp. Active scopes still have invalid slots until drawn at rest.
+priv fn finish_patch<M: Copy + std.Storable>(mut ui: Input<M>, track: Track, next: Patch, count: u64) {
+    ui.timeline.active = ui.timeline.ms < track.start + track.duration
+    ui.timeline.patch = if ui.timeline.active { next } else { .Idle }
+    ui.scene.visited = 0
+    ui.scene.reused = ui.scene.regions.len().to_i32()
+    ui.scene.copied = ui.scene.total - count.to_i32()
+}
+
+priv fn begin_motion(mut clock: Timeline) {
+    std.mem.swap(mut clock.previous, mut clock.current)
+    clock.current.clear()
+    clock.active = false
+    clock.conflicts = 0
+    clock.running = 0
+    clock.patch = .Idle
+}
+
+priv fn sample(track: Track, ms: f64) -> f64 {
+    if track.source == track.target || ms >= track.start + track.duration { return track.target }
+    let t = std.num.clamp((ms-track.start)/track.duration, 0.0, 1.0)
+    let u = 1.0-t
+    let f = match track.easing {
+        .Linear => t
+        .EaseOut => 1.0-u*u*u
+        .EaseInOut => t*t*(3.0-2.0*t)
+    }
+    track.source + f*(track.target-track.source)
+}
+
+// Only the previous draw participates, so removing a key also retires its animation.
+// Inputs and model values always use the target, even in the middle of a transition.
+priv fn tween(mut clock: Timeline, spec: Transition, target: f64, direct: bool) -> f64 {
+    if !clock.enabled { return target }
+    tween_from(mut clock,spec,target,direct,target)
+}
+
+priv fn entrance(mut clock: Timeline, motion: Entrance) -> f64 {
+    let spec = Transition { key: motion.key, duration_ms: motion.duration_ms, easing: motion.easing }
+    let skip = !clock.enabled || (!motion.fade && motion.from_x == 0.0 && motion.from_y == 0.0)
+    tween_from(mut clock,spec,1.0,skip,if skip { 1.0 } else { 0.0 })
+}
+
+priv fn tween_from(mut clock: Timeline, spec: Transition, target: f64, direct: bool, initial: f64) -> f64 {
+    if spec.key <= 0 || spec.duration_ms <= 0 { return target }
+    if clock.current.contains(spec.key) { clock.conflicts += 1; return target }
+    let track = Track {source: initial, target, start: clock.ms, duration: spec.duration_ms.to_f64(),
+                       easing: spec.easing}
+    if !direct && clock.previous.lookup(spec.key) is .Some(old) {
+        if old.target == target { track = old }
+        else { track.source = sample(old,clock.ms) }
+    }
+    let value = sample(track,clock.ms)
+    if track.source != target && clock.ms < track.start + track.duration {
+        clock.active = true
+        clock.running = if clock.running == 0 { spec.key } else { -1 }
+    }
+    clock.current.insert(spec.key,track)
+    value
+}
+
+priv fn channel(a: u32, b: u32, t: f64) -> u32 {
+    let x = (a & 255).to_f64()
+    let y = (b & 255).to_f64()
+    std.f64.round(x + t*(y-x)).to_u32()
+}
+
+priv fn tint(a: u32, b: u32, t: f64) -> u32 {
+    if t <= 0.0 { return a }
+    if t >= 1.0 { return b }
+    (channel(a >> 24,b >> 24,t) << 24) | (channel(a >> 16,b >> 16,t) << 16) |
+    (channel(a >> 8,b >> 8,t) << 8) | channel(a,b,t)
+}

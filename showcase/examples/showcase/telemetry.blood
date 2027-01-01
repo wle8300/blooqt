@@ -1,0 +1,291 @@
+namespace showcase
+
+// Board primitives shared by the six instrument panels. Text y coordinates
+// are the vertical centers of their slots, independent of font size.
+priv fn sys_t(mut a:bqt.Art,x:f64,y:f64,w:f64,title:str,size:f64,weight:f64,ink:u32) {
+    bqt.word(mut a,x,y-size*0.75,w,size*1.5,title,.{size,weight,ink})
+}
+priv fn sys_r(mut a:bqt.Art,x:f64,y:f64,w:f64,title:str,size:f64,weight:f64,ink:u32) {
+    bqt.word(mut a,x,y-size*0.75,w,size*1.5,title,.{size,weight,ink,align:.Right})
+}
+priv fn sys_c(mut a:bqt.Art,x:f64,y:f64,w:f64,title:str,size:f64,weight:f64,ink:u32) {
+    bqt.word(mut a,x,y-size*0.75,w,size*1.5,title,.{size,weight,ink,align:.Center})
+}
+priv fn sys_tag(mut a:bqt.Art,x:f64,y:f64,w:f64,title:str,ink:u32) {
+    bqt.word(mut a,x,y-10.0,w,20.0,title,.{size:12.0,weight:650.0,tracking:1.5,ink})
+}
+priv fn sys_btn(mut a:bqt.Art,x:f64,y:f64,w:f64,h:f64,title:str,id:i32,bg:u32,fg:u32) {
+    bqt.box(mut a,x,y,w,h,9.0,bg)
+    sys_c(mut a,x,y+h/2.0,w,title,15.0,600.0,fg)
+    bqt.hotspot(mut a,x,y,w,h,id)
+}
+priv fn sys_slider(mut a:bqt.Art,x:f64,y:f64,w:f64,id:i32,lo:i32,hi:i32,n:i32,ink:u32,rail:u32) {
+    let reach=w*(n-lo).to_f64()/(hi-lo).to_f64()
+    bqt.box(mut a,x,y-2.5,w,5.0,2.5,rail)
+    if reach>0.0 { bqt.box(mut a,x,y-2.5,reach,5.0,2.5,ink) }
+    bqt.dot(mut a,x+reach,y,12.0,0x26000000)
+    bqt.dot(mut a,x+reach,y,9.0,ink)
+    bqt.dot(mut a,x+reach,y,3.0,0xfff6fbfc)
+    bqt.drag(mut a,x,y-18.0,w,36.0,id,lo,hi,n)
+}
+priv fn sys_two(n:i32) -> str { if n<10 { "0${n}" } else { "${n}" } }
+
+// A synthetic 3 km course. Every speed sample covers exactly 100 m.
+@derive(Copy, std.Json)
+priv struct TelemetryState {
+    lap: i32 = 1
+    sample: i32 = 12
+    reference: i32 = 3
+    table: bool = false
+    mode: i32 = 0
+}
+
+priv const TELEMETRY_LIME: u32 = 0xffc2fa50
+priv const TELEMETRY_PINK: u32 = 0xffff826e
+priv const TELEMETRY_GREY: u32 = 0xffa2aec1
+priv const TELEMETRY_TILE: u32 = 0xff171f2b
+
+priv fn telemetry_update(mut s: TelemetryState, id: i32, value: i32) {
+    match id {
+        1 => s.lap=std.num.clamp(value,0,2)
+        2 => s.sample=std.num.clamp(value,0,29)
+        3 => s.table = !s.table
+        7 => s.mode=0
+        8 => s.mode=1
+        9 => s.mode=2
+        10 => s.lap=0
+        11 => s.lap=1
+        12 => s.lap=2
+        20 => s.reference=0
+        21 => s.reference=1
+        22 => s.reference=2
+        23 => s.reference=3
+        30 => s.sample=if s.sample==0 { 29 } else { s.sample-1 }
+        31 => s.sample=(s.sample+1)%30
+        4 => s.sample=4
+        5 => s.sample=14
+        6 => s.sample=24
+        _ => {}
+    }
+}
+
+priv fn telemetry_speed(lap: i32,i: i32) -> i32 {
+    let v: [i32;30]=[206,219,230,193,144,104,98,117,146,166,
+                        184,197,164,120,94,109,136,149,173,194,
+                        209,225,235,245,222,149,112,134,162,188]
+    let base=v[i.to_u64()]
+    match lap {
+        0 => base+(i%4)*2-(if i<10 { 11 } else { 6 })
+        1 => base+(if i>=10 && i<20 { 10 } else { -6 })+(i%5)
+        2 => base+(if i>=20 { 12 } else { 2 })-(i%6)
+        _ => base
+    }
+}
+
+priv fn telemetry_time(lap: i32,section: i32) -> i32 {
+    let sum: i32 = 0
+    for i in 0..30i32 {
+        if section==3 || i/10==section { sum += 360000 / telemetry_speed(lap,i) }
+    }
+    sum
+}
+
+priv fn telemetry_seconds(ms: i32) -> str {
+    let n = if ms<0 { -ms } else { ms }
+    let sign = if ms<0 { "−" } else { "+" }
+    "${sign}${n / 1000}.${(n / 100)%10}${(n / 10)%10}${n%10} s"
+}
+
+priv fn telemetry_ms(n:i32) -> str {
+    "${n/1000}.${(n/100)%10}${(n/10)%10}${n%10}"
+}
+priv fn telemetry_ink(x:i32,y:i32) -> u32 {
+    if x==y { return TELEMETRY_GREY }
+    if x>y { TELEMETRY_LIME } else { TELEMETRY_PINK }
+}
+priv fn telemetry_name(i:i32) -> str {
+    if i==3 { "Benchmark" } else { "Lap 0${i+1}" }
+}
+
+priv fn telemetry_value(lap:i32,i:i32,mode:i32,ref:i32) -> i32 {
+    let x=telemetry_speed(lap,i)
+    if mode==0 { return x }
+    if mode==1 { return x-telemetry_speed(ref,i) }
+    let total:i32=0
+    for j in 0..=i { total+=360000/telemetry_speed(lap,j)-360000/telemetry_speed(ref,j) }
+    total
+}
+
+priv fn telemetry_track(mut a:bqt.Art,s:TelemetryState) {
+    let xs:[i32;30]=[56,86,116,146,176,194,193,186,164,144,144,170,201,232,264,296,321,337,333,312,278,251,225,205,181,159,127,94,66,43]
+    let ys:[i32;30]=[142,129,116,103,90,74,56,42,40,53,66,67,60,48,36,24,27,47,69,94,120,141,147,135,127,139,155,165,169,159]
+    let mx=24.0+xs[s.sample.to_u64()].to_f64()
+    let my=148.0+ys[s.sample.to_u64()].to_f64()
+    for i in 0..10i32 {
+        let y=164.0+i.to_f64()*16.0
+        for j in 0..22i32 {
+            bqt.dot(mut a,46.0+j.to_f64()*16.0,y,0.8,0xff32414e)
+        }
+    }
+    for pass in 0..2i32 {
+        for i in 0..30i32 {
+            let p=i.to_u64()
+            let q=((i+1)%30).to_u64()
+            let ink:u32=if pass==0 { 0xff0a1019 } else if i/10==s.sample/10 { TELEMETRY_LIME } else { 0xff647487 }
+            bqt.line(mut a,24.0+xs[p].to_f64(),148.0+ys[p].to_f64(),
+                       24.0+xs[q].to_f64(),148.0+ys[q].to_f64(),if pass==0 { 13.0 } else { 6.0 },ink)
+        }
+    }
+    sys_tag(mut a,44.0,184.0,68.0,"S1",0xffbbc6d0)
+    sys_tag(mut a,256.0,167.0,65.0,"S2",0xffbbc6d0)
+    sys_tag(mut a,319.0,296.0,65.0,"S3",0xffbbc6d0)
+    bqt.line(mut a,75.0,278.0,85.0,302.0,2.0,0xfff1f4fb)
+    bqt.glow(mut a,mx,my,24.0,0x8753dfff)
+    bqt.dot(mut a,mx,my,9.0,0xff0a1019)
+    bqt.dot(mut a,mx,my,6.0,0xfff7fdff)
+    bqt.dot(mut a,mx,my,3.0,0xff1199dd)
+}
+
+priv fn telemetry_plot(mut a:bqt.Art,s:TelemetryState) {
+    let label=match s.mode { 1=>"Speed gap   /   km/h", 2=>"Elapsed gap   /   ms", _=>"Speed   /   km/h" }
+    sys_t(mut a,46.0,391.0,235.0,label,18.0,650.0,0xfff4f7fc)
+    bqt.dot(mut a,292.0,391.0,4.0,TELEMETRY_LIME)
+    sys_t(mut a,304.0,391.0,90.0,telemetry_name(s.lap),14.0,600.0,TELEMETRY_LIME)
+    bqt.dot(mut a,398.0,391.0,4.0,0xff8bbbf6)
+    let against=if s.mode==0 { telemetry_name(s.reference) } else { "Equal" }
+    sys_t(mut a,410.0,391.0,108.0,against,14.0,600.0,0xff8bbbf6)
+    for k in 0..3i32 {
+        let active=k==s.mode
+        let title=match k { 0=>"Speed", 1=>"Δ Speed", _=>"Δ Time" }
+        sys_btn(mut a,548.0+k.to_f64()*105.0,373.0,100.0,36.0,title,7+k,
+            if active { 0xff374555 } else { 0xff222d3a },if active { 0xfff6f8fe } else { TELEMETRY_GREY })
+    }
+    sys_btn(mut a,889.0,373.0,184.0,36.0,"Set reference   ›",3,0xff263643,0xffa2cef6)
+    let floor=match s.mode { 1=> -20,2=> -4000,_=>60 }
+    let span=match s.mode { 1=>40i32,2=>8000,_=>200 }
+    for i in 0..5i32 {
+        let y=431.0+i.to_f64()*30.0
+        let tick=floor+span-i*span/4
+        bqt.line(mut a,98.0,y,1044.0,y,1.0,0xff2f3b4a)
+        sys_r(mut a,35.0,y,49.0,"${tick}",12.0,550.0,TELEMETRY_GREY)
+    }
+    let x0=100.0
+    let dx=942.0/29.0
+    for i in 0..30i32 {
+        let x=x0+i.to_f64()*dx
+        if (i+1)%5==0 { bqt.line(mut a,x,431.0,x,551.0,1.0,0xff293948) }
+        if (i+1)%5==0 || i==0 { sys_c(mut a,x-39.0,567.0,78.0,"${(i+1)*100} m",12.0,550.0,TELEMETRY_GREY) }
+    }
+    for pass in 0..2i32 {
+        let pts:Vec<f64>=[]
+        let lap=if pass==0 { s.reference } else { s.lap }
+        let ink:u32=if pass==0 { 0xff8bbbf6 } else { TELEMETRY_LIME }
+        for i in 0..30i32 {
+            let x=x0+i.to_f64()*dx
+            let v=telemetry_value(lap,i,s.mode,s.reference)
+            let y=551.0-120.0*std.num.clamp((v-floor).to_f64()/span.to_f64(),0.0,1.0)
+            if pass==1 { bqt.line(mut a,x,y,x,551.0,7.0,0x124fcb76) }
+            pts.push(x)
+            pts.push(y)
+            if s.sample==i {
+                if pass==1 { bqt.line(mut a,x,423.0,x,554.0,1.5,0xfff0f6ff) }
+                bqt.dot(mut a,x,y,6.0,0xff0e1520)
+                bqt.dot(mut a,x,y,4.0,ink)
+            }
+        }
+        bqt.poly(mut a,move pts,if pass==0 { 2.0 } else { 3.0 },ink)
+    }
+    bqt.drag(mut a,100.0,421.0,942.0,146.0,2,0,29,s.sample)
+    sys_slider(mut a,100.0,597.0,942.0,2,0,29,s.sample,TELEMETRY_LIME,0xff3b4a57)
+}
+
+priv fn telemetry_compare(mut a:bqt.Art,s:TelemetryState) {
+    sys_tag(mut a,45.0,393.0,240.0,"REFERENCE LAP",TELEMETRY_GREY)
+    for k in 0..4i32 {
+        let name=if k==3 { "TOTAL" } else { "SECTOR 0${k+1}" }
+        sys_tag(mut a,238.0+157.0*k.to_f64(),393.0,140.0,name,TELEMETRY_GREY)
+    }
+    sys_btn(mut a,902.0,374.0,169.0,36.0,"‹   Back to plot",3,0xff374555,0xffe1f1fc)
+    for lap in 0..4i32 {
+        let y=421.0+48.0*lap.to_f64()
+        let chosen=lap==s.reference
+        bqt.box(mut a,40.0,y,1038.0,43.0,7.0,if chosen { 0xff263e51 } else { 0xff1f2835 })
+        sys_t(mut a,53.0,y+21.0,169.0,telemetry_name(lap),16.0,600.0,0xfff1f7ff)
+        for k in 0..4i32 {
+            let n=telemetry_time(lap,k)
+            let fg=telemetry_ink(telemetry_time(s.lap,k),n)
+            let t=telemetry_ms(n)
+            sys_t(mut a,238.0+k.to_f64()*157.0,y+21.0,140.0,"${t} s",16.0,600.0,fg)
+        }
+        sys_r(mut a,895.0,y+21.0,165.0,if chosen { "Reference   ✓" } else { "Use as reference" },15.0,600.0,0xffa2cef6)
+        bqt.hotspot(mut a,40.0,y,1038.0,43.0,20+lap)
+    }
+}
+
+priv fn telemetry_view(s:TelemetryState) -> bqt.Node<Action> {
+    let a=bqt.art()
+    bqt.box(mut a,0.0,0.0,1120.0,644.0,0.0,0xff0a1019)
+    for i in 0..3i32 {
+        let x=29.0+i.to_f64()*10.0
+        bqt.line(mut a,x,64.0,x+13.0,32.0,6.0,TELEMETRY_LIME)
+    }
+    sys_t(mut a,81.0,47.0,224.0,"West circuit",30.0,700.0,0xfff2f8fe)
+    sys_tag(mut a,291.0,49.0,340.0,"3.00 KM   /   DRY   /   100 M SAMPLES",TELEMETRY_GREY)
+    for i in 0..3i32 {
+        let on=s.lap==i
+        sys_btn(mut a,740.0+i.to_f64()*120.0,26.0,113.0,44.0,telemetry_name(i),10+i,
+            if on { TELEMETRY_LIME } else { TELEMETRY_TILE },if on { 0xff121b12 } else { TELEMETRY_GREY })
+    }
+    bqt.box(mut a,24.0,91.0,378.0,247.0,16.0,TELEMETRY_TILE)
+    bqt.box(mut a,415.0,91.0,306.0,247.0,16.0,TELEMETRY_TILE)
+    bqt.box(mut a,734.0,91.0,362.0,247.0,16.0,TELEMETRY_TILE)
+    bqt.box(mut a,24.0,352.0,1072.0,271.0,16.0,TELEMETRY_TILE)
+    telemetry_track(mut a,s)
+    sys_tag(mut a,45.0,126.0,102.0,"POSITION",TELEMETRY_GREY)
+    sys_t(mut a,142.0,126.0,119.0,"${(s.sample+1)*100} m",19.0,650.0,0xfff3f8fd)
+    sys_btn(mut a,286.0,108.0,45.0,36.0,"‹",30,0xff2c394a,0xffdcf0ff)
+    sys_btn(mut a,338.0,108.0,45.0,36.0,"›",31,0xff2c394a,0xffdcf0ff)
+    let t=telemetry_time(s.lap,3)
+    let vs=telemetry_time(s.reference,3)
+    let x=telemetry_speed(s.lap,s.sample)
+    let y=telemetry_speed(s.reference,s.sample)
+    let title=telemetry_name(s.reference)
+    sys_tag(mut a,438.0,123.0,244.0,"LAP TIME   /   SECONDS",TELEMETRY_GREY)
+    sys_t(mut a,436.0,168.0,264.0,telemetry_ms(t),49.0,700.0,0xfff2f8fe)
+    sys_t(mut a,439.0,211.0,131.0,telemetry_seconds(t-vs),20.0,650.0,telemetry_ink(vs,t))
+    sys_r(mut a,554.0,211.0,144.0,"vs ${title}",15.0,500.0,TELEMETRY_GREY)
+    bqt.line(mut a,439.0,239.0,696.0,239.0,1.0,0xff31414f)
+    sys_tag(mut a,439.0,267.0,126.0,"KM/H",TELEMETRY_GREY)
+    sys_tag(mut a,566.0,267.0,142.0,"REFERENCE",TELEMETRY_GREY)
+    sys_t(mut a,439.0,301.0,113.0,"${x}",30.0,650.0,telemetry_ink(x,y))
+    sys_t(mut a,566.0,301.0,122.0,"${y}",30.0,650.0,0xff8bbbf6)
+    sys_tag(mut a,755.0,123.0,299.0,"SECTOR SPLITS   /   SECONDS",TELEMETRY_GREY)
+    for k in 0..3i32 {
+        let yy=149.0+59.0*k.to_f64()
+        let mine=telemetry_time(s.lap,k)
+        let target=telemetry_time(s.reference,k)
+        let chosen=s.sample/10==k
+        bqt.box(mut a,749.0,yy,332.0,52.0,8.0,if chosen { 0xff303e49 } else { 0xff202b38 })
+        sys_t(mut a,763.0,yy+26.0,48.0,"S${k+1}",16.0,700.0,if chosen { TELEMETRY_LIME } else { TELEMETRY_GREY })
+        sys_t(mut a,816.0,yy+26.0,102.0,telemetry_ms(mine),18.0,600.0,0xffeef4fd)
+        sys_r(mut a,923.0,yy+26.0,142.0,telemetry_seconds(mine-target),16.0,600.0,telemetry_ink(target,mine))
+        bqt.hotspot(mut a,749.0,yy,332.0,52.0,k+4)
+    }
+    if s.table { telemetry_compare(mut a,s) } else { telemetry_plot(mut a,s) }
+    board(move a,1120.0,644.0,.{})
+}
+
+test "telemetry sector selection and cumulative gaps agree with lap time" {
+    let s=TelemetryState {}
+    telemetry_update(mut s,12,0)
+    telemetry_update(mut s,6,0)
+    assert s.sample==24 && s.lap==2
+    assert telemetry_time(2,3)==telemetry_time(2,0)+telemetry_time(2,1)+telemetry_time(2,2)
+    telemetry_update(mut s,3,0)
+    telemetry_update(mut s,20,0)
+    assert s.table && s.reference==0
+    assert telemetry_value(s.lap,29,2,0)==telemetry_time(2,3)-telemetry_time(0,3)
+    telemetry_update(mut s,2,2)
+    assert telemetry_value(2,2,1,3)==0
+    assert telemetry_ink(140,140)==TELEMETRY_GREY
+}

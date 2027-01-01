@@ -1,0 +1,181 @@
+#if defined(__aarch64__)
+#include <arm_acle.h>
+#endif
+#import <Metal/Metal.h>
+#include <QtGui/QGuiApplication>
+#include <QtQuick/QQuickWindow>
+#include <QtQuick/QQuickItem>
+#include <QtQuick/QQuickRenderControl>
+#include <QtQuick/QQuickRenderTarget>
+#include <QtQuick/QQuickGraphicsDevice>
+#include <QtCore/QLibrary>
+#include <QtCore/QDir>
+#include <array>
+#include <memory>
+#include "trial.hpp"
+
+// No AppKit activation, native display surface, show(), or global input events.
+// The offscreen platform is mandatory even on the Metal path.
+struct Target final : Surface {
+    QQuickRenderControl control;
+    QQuickWindow win{&control};
+    id<MTLDevice> device=nil;
+    id<MTLCommandQueue> queue=nil;
+    id<MTLTexture> texture=nil;
+    id<MTLCommandBuffer> submitted=nil;
+    QImage pixels;
+    const bool metal;
+    const QString directory;
+    std::vector<QImage> reference;
+    qint64 changed=0;
+    int peak=0, verified=0;
+    Target(bool gpu,QString path):metal(gpu),directory(path) {
+        const QSize size(1000,620);
+        win.resize(size);
+        win.contentItem()->setSize(size);
+        pixels=QImage(size,QImage::Format_ARGB32_Premultiplied);
+        if(metal) {
+            device=MTLCreateSystemDefaultDevice();
+            queue=[device newCommandQueue];
+            if(!device || !queue) reject("No Metal device or command queue");
+            win.setGraphicsDevice(QQuickGraphicsDevice::fromDeviceAndCommandQueue(
+                (MTLDevice*)device,(MTLCommandQueue*)queue));
+            if(!control.initialize() || win.rendererInterface()->graphicsApi()!=QSGRendererInterface::Metal)
+                reject("Offscreen Metal initialization failed");
+            auto desc=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm
+                width:size.width() height:size.height() mipmapped:NO];
+            desc.usage=MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead;
+            desc.storageMode=MTLStorageModeShared;
+            texture=[device newTextureWithDescriptor:desc];
+            if(!texture) reject("No Metal render target");
+            win.setRenderTarget(QQuickRenderTarget::fromMetalTexture((MTLTexture*)texture,size));
+            QObject::connect(&win,&QQuickWindow::beforeRenderPassRecording,&win,[this] {
+                auto* api=win.rendererInterface();
+                submitted=(__bridge id<MTLCommandBuffer>)api->getResource(&win,QSGRendererInterface::CommandListResource);
+            },Qt::DirectConnection);
+        } else {
+            win.setRenderTarget(QQuickRenderTarget::fromPaintDevice(&pixels));
+        }
+    }
+    ~Target() {
+        win.setRenderTarget({});
+        control.invalidate();
+    }
+    const QImage& frame() override {
+        if(win.isVisible() || win.handle()) reject("A native window is not permitted");
+        control.polishItems();
+        submitted=nil; gpuUS=0;
+        if(metal) control.beginFrame();
+        control.sync();
+        control.render();
+        if(metal) {
+            // Qt completes offscreen work in endFrame. Keep the texture and
+            // the actual Qt command buffer alive through the readback.
+            control.endFrame();
+            if(submitted) {
+                [submitted waitUntilCompleted];
+                if(submitted.status!=MTLCommandBufferStatusCompleted) reject("Metal command failed");
+                if(submitted.GPUStartTime>0 && submitted.GPUEndTime>=submitted.GPUStartTime)
+                    gpuUS=(submitted.GPUEndTime-submitted.GPUStartTime)*1.e6;
+            }
+            [texture getBytes:pixels.bits() bytesPerRow:pixels.bytesPerLine()
+                fromRegion:MTLRegionMake2D(0,0,pixels.width(),pixels.height()) mipmapLevel:0];
+        }
+        return pixels;
+    }
+    void verify(const QImage& img,int phase,int index) override {
+        if(phase==6) {
+            reference.push_back(img.copy());
+            return;
+        }
+        if(size_t(index)>=reference.size()) reject("Missing reference image");
+        const QImage& ref=reference[index];
+        int maxDelta=0;
+        qint64 diff=0;
+        for(int y=0;y<img.height();++y) {
+            const uchar *a=ref.constScanLine(y), *b=img.constScanLine(y);
+            for(int x=0;x<img.width()*4;x+=4) {
+                if(std::memcmp(a+x,b+x,4)==0) continue;
+                ++diff;
+                for(int c=x;c<x+4;++c) maxDelta=std::max(maxDelta,std::abs(int(a[c])-int(b[c])));
+            }
+        }
+        peak=std::max(peak,maxDelta);
+        changed+=diff;
+        ++verified;
+        if(maxDelta>2) {
+            ref.save(directory+"/reference.png");
+            img.save(directory+"/difference.png");
+            reject("Visual mismatch in frame %d, %lld pixels, peak channel change %d",index,diff,maxDelta);
+        }
+    }
+};
+
+using File=std::unique_ptr<FILE,decltype(&std::fclose)>;
+static File append(const QString& path) {
+    File stream(std::fopen(path.toUtf8().constData(),"a"),std::fclose);
+    if(!stream) reject("Cannot append %s",qPrintable(path));
+    return stream;
+}
+
+int main(int argc,char** argv) {
+    @autoreleasepool {
+        if(argc!=6) return 2;
+        const QString root=QString::fromLocal8Bit(argv[1]);
+        const QString dir=QString::fromLocal8Bit(argv[2]);
+        const bool check=QByteArray(argv[3])=="check";
+        const int runs=check ? 0 : std::atoi(argv[4]), samples=std::atoi(argv[5]);
+        if((!check && (QByteArray(argv[3])!="animated" || runs<2 || runs%2)) ||
+            samples<2 || samples%2) return 2;
+        qputenv("QT_QPA_PLATFORM","offscreen");
+        if(check) qputenv("QT_QUICK_BACKEND","software");
+        else qputenv("QT_QUICK_BACKEND","rhi");
+        QCoreApplication::setAttribute(Qt::AA_PluginApplication);
+        QGuiApplication app(argc,argv);
+        if(app.platformName()!="offscreen") reject("Offscreen platform required");
+        QQuickWindow::setGraphicsApi(check ? QSGRendererInterface::Software : QSGRendererInterface::Metal);
+        std::array<QLibrary,8> modules;
+        decltype(&bqt_trial) trial[8]{};
+        for(int v:{6,7}) {
+            auto& module=modules[v];
+            module.setFileName(root+QString("/v%1/cabin.dylib").arg(v));
+            module.setLoadHints(QLibrary::PreventUnloadHint);
+            trial[v]=reinterpret_cast<decltype(&bqt_trial)>(module.resolve("bqt_trial"));
+            if(!trial[v]) reject("Phase %d unavailable: %s",v,qPrintable(module.errorString()));
+        }
+        qputenv("BQT_AUDIT_PATH",dir.toUtf8());
+        auto log=append(dir+"/system.txt"), rows=append(dir+"/raw.csv");
+        Target target(!check,dir);
+        // Pair zero audits two whole gestures per control. Calibration,
+        // captures and pixel checks are entirely outside the measured trials.
+        for(int run=0;run<=runs;++run) {
+            const int n=run ? samples : 2;
+            const int frames=34*n+(run ? 0 : 12);
+            QByteArray digest[8];
+            for(int i=0;i<2;++i) {
+                const int v=(run==0 || run%2) ? 6+i : 7-i;
+                if(trial[v](target.win,target,run,n,run ? rows.get() : nullptr,log.get(),digest[v])!=0 ||
+                    digest[v].size()!=frames*64) reject("Phase %d trial failed",v);
+                QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);
+                target.frame();
+            }
+            if(digest[6]!=digest[7]) reject("Phase 6 and 7 display lists diverged");
+            if(run==0) {
+                if(target.verified!=frames || target.reference[0]==target.reference[5]) reject("Missing animation frames");
+                target.reference.clear();
+                std::fprintf(log.get(),"Audit across %d frames, %lld changed pixels, largest channel delta %d/255.\n",
+                             target.verified,target.changed,target.peak);
+            }
+            std::fprintf(log.get(),"Pair %d matched %d Blood frames.\n",run,frames);
+            std::fflush(log.get());
+            std::fprintf(stderr,"Offscreen %s %s %d/%d passed (%d matched frames)\n",
+                         check ? "software" : "Metal",run ? "pair" : "audit",run,runs,frames);
+        }
+        if(!check && qEnvironmentVariableIsSet("BQT_CAPTURE_DIR")) {
+            QByteArray unused;
+            if(trial[7](target.win,target,-1,0,nullptr,log.get(),unused)) return 2;
+        }
+        if(std::fflush(rows.get()) || std::ferror(rows.get())) return 2;
+        return 0;
+    }
+}

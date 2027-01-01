@@ -1,0 +1,138 @@
+namespace gallery
+
+// A one-second preview. The controls and the trace share one small value model.
+@derive(std.Json, Copy)
+priv struct State {
+    shape: i32 = 0
+    amplitude: i32 = 72
+    frequency: i32 = 3
+    grid: bool = true
+    inverted: bool = false
+}
+@derive(Copy)
+priv enum Action { Shape, Amplitude, Frequency, Grid, Invert, Reset }
+
+priv const MINT: u32 = 0xff74ebc1
+priv const GOLD: u32 = 0xffffc482
+priv const MUTED: u32 = 0xff9cadbd
+priv const PANEL: u32 = 0xff19232e
+priv const DIVIDER: u32 = 0xff354350
+
+priv fn window() -> bqt.Window {
+    bqt.Window { title: "Signal studio", width: 1080, height: 660, min_width: 756, min_height: 462 }
+}
+
+priv fn valid(s: State) -> bool {
+    s.shape >= 0 && s.shape <= 2 && s.amplitude >= 0 && s.amplitude <= 100 &&
+        s.frequency >= 1 && s.frequency <= 9
+}
+
+priv fn update(mut s: State, e: bqt.Event<Action>) {
+    match e.action {
+        .Shape => s.shape = std.num.clamp(e.value, 0, 2)
+        .Amplitude => s.amplitude = std.num.clamp(e.value, 0, 100)
+        .Frequency => s.frequency = std.num.clamp(e.value, 1, 9)
+        .Grid => s.grid = e.value != 0
+        .Invert => s.inverted = e.value != 0
+        .Reset => s = State {}
+    }
+}
+
+priv fn trace(s: State) -> Vec<f64> {
+    let points: Vec<f64> = []
+    let gain = s.amplitude.to_f64() / (if s.inverted { -100.0 } else { 100.0 })
+    for i in 0..=360 {
+        let phase = ((i * s.frequency.to_u64()) % 360).to_f64()/360.0
+        let sample = match s.shape {
+            1 => 1.0 - 4.0 * std.f64.abs(phase - 0.5),
+            2 => if phase < 0.5 { 1.0 } else { -1.0 },
+            _ => std.f64.sin(phase * 2.0 * std.f64.PI)
+        }
+        points.push(sample * gain)
+    }
+    points
+}
+
+priv fn metric(move title: str, move value: str) -> bqt.Node<Action> {
+    bqt.column<Action>([
+        bqt.text<Action>(move title, .{size: 14.0, weight: 600.0, tracking: 1.5, ink: MUTED}, basis: 22.0),
+        bqt.text<Action>(move value, .{size: 30.0, weight: 600.0}, .{}),
+    ], gap: 4.0)
+}
+
+priv fn preview(s: State) -> bqt.Node<Action> {
+    let shape = match s.shape { 1 => "Triangle", 2 => "Square", _ => "Sine" }
+    let factor = match s.shape { 1 => 0.577350269, 2 => 1.0, _ => 0.707106781 }
+    let rms = std.f64.round(s.amplitude.to_f64()*factor).to_i32()
+    let period = std.f64.round(1000.0/s.frequency.to_f64()).to_i32()
+    bqt.column<Action>([
+        bqt.row<Action>([
+            bqt.text<Action>("Signal preview", .{size: 24.0, weight: 600.0}, .{}),
+            bqt.badge<Action>(move shape, MINT, basis: 106.0),
+        ], basis: 34.0),
+        bqt.space<Action>(basis: 22.0),
+        bqt.sparkline<Action>(trace(s), s.grid, MINT, background: 0xff0c151e, radius: 13.0,
+                              inset_x: 16.0, inset_y: 17.0),
+        bqt.row<Action>([
+            bqt.text<Action>("0 s", .{size: 15.0, ink: MUTED}, .{}),
+            bqt.text<Action>("0.5 s", .{size: 15.0, ink: MUTED, align: .Center}, .{}),
+            bqt.text<Action>("1 s", .{size: 15.0, ink: MUTED, align: .Right}, .{}),
+        ], basis: 38.0, inset_x: 12.0),
+        bqt.space<Action>(basis: 12.0),
+        bqt.space<Action>(basis: 1.0, background: DIVIDER),
+        bqt.space<Action>(basis: 20.0),
+        bqt.row<Action>([
+            metric("PERIOD", "${period} ms"),
+            metric("PHASE", if s.inverted { "180°" } else { "0°" }),
+            bqt.column<Action>([
+                bqt.row<Action>([
+                    bqt.text<Action>("RMS", .{size: 14.0, tracking: 1.5, ink: MUTED}, .{}),
+                    bqt.text<Action>("${rms}%", .{size: 22.0, ink: GOLD, align: .Right}, .{}),
+                ], basis: 32.0),
+                bqt.progress<Action>(.{value: rms, high: 100}, GOLD,
+                                     transition: .{key: 1, duration_ms: 140}),
+            ], weight: 1.1),
+        ], basis: 68.0, gap: 12.0),
+    ], inset_x: 28.0, inset_y: 28.0, radius: 24.0, background: PANEL)
+}
+
+priv fn parameter(move name: str, move value: str, range: bqt.Range, action: Action) -> bqt.Node<Action> {
+    bqt.column<Action>([
+        bqt.row<Action>([
+            bqt.text<Action>(move name, .{size: 20.0}, .{}),
+            bqt.text<Action>(move value, .{size: 21.0, ink: MINT, weight: 600.0, align: .Right}, basis: 94.0),
+        ], basis: 28.0),
+        bqt.slider<Action>(range, action, MINT,
+                           transition: .{key: if action is .Amplitude { 2 } else { 3 }, duration_ms: 130}),
+    ], basis: 74.0)
+}
+
+priv fn controls(s: State) -> bqt.Node<Action> {
+    bqt.column<Action>([
+        bqt.text<Action>("Waveform", .{size: 24.0, weight: 600.0}, basis: 32.0),
+        bqt.space<Action>(basis: 12.0),
+        bqt.segments<Action>(["Sine", "Triangle", "Square"], s.shape, .Shape, MINT, basis: 56.0),
+        bqt.space<Action>(basis: 34.0),
+        parameter("Amplitude", "${s.amplitude}%", .{value: s.amplitude, high: 100}, .Amplitude),
+        bqt.space<Action>(basis: 16.0),
+        parameter("Frequency", "${s.frequency} Hz", .{value: s.frequency, low: 1, high: 9}, .Frequency),
+        bqt.space<Action>(basis: 24.0),
+        bqt.space<Action>(basis: 1.0, background: DIVIDER),
+        bqt.space<Action>(basis: 19.0),
+        bqt.checkbox<Action>("Show grid", s.grid, .Grid, MINT, basis: 56.0),
+        bqt.checkbox<Action>("Invert signal", s.inverted, .Invert, MINT, basis: 56.0),
+    ], basis: 420.0, inset_x: 28.0, inset_y: 28.0, radius: 24.0, background: PANEL)
+}
+
+priv fn view(s: State) -> bqt.Node<Action> {
+    let mark = bqt.sparkline<Action>([0.0, 0.0, 0.6, -0.85, 0.95, -0.4, 0.0, 0.0], false, MINT,
+                                     basis: 58.0, inset_y: 8.0)
+    bqt.column<Action>([
+        bqt.row<Action>([
+            bqt.enter<Action>(move mark, key: 4, duration_ms: 160, from_y: 10.0),
+            bqt.text<Action>("Signal studio", .{size: 36.0, weight: 600.0}, .{}),
+            bqt.button<Action>("Reset", .Reset, 0xffb6c6d5, basis: 140.0),
+        ], basis: 60.0, gap: 18.0),
+        bqt.row<Action>([preview(s), controls(s)], gap: 20.0),
+    ], gap: 26.0, inset_x: 36.0, inset_y: 32.0, background: 0xff0e151d)
+}

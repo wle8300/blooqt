@@ -1,0 +1,116 @@
+namespace bqt
+
+priv fn linked_switch(on: bool) -> Node<i32> {
+    let title = if on { "Cabin · 21°C" } else { "Air" }
+    let version = if on { 1 } else { 0 }
+    let control = toggle<i32>("联动",on,7,0xff91e5ff,
+                              transition: .{key: 3,duration_ms: 180,easing: .EaseInOut})
+    row<i32>([
+        retain<i32>(text<i32>(title,.{},.{}),1,version),
+        retain<i32>(move control,2,version),
+        text<i32>("Tail",.{},.{})
+    ],.{})
+}
+
+priv fn compare_toggle(mut ui: Input<i32>, mut frame: Frame, expected: Frame, ms: f64) -> u64 {
+    set_time(mut ui,ms,true)
+    assert patch_kind(ui) == 3 && step_patch(mut ui).is_none() && dial_patch(mut ui).is_none()
+    let .Some(delta) = toggle_patch(mut ui) else { assert false; return 0 }
+    assert delta.len() <= 3 && work(ui,0) == 0 && work(ui,1) == 2 && work(ui,2) == 0
+    assert work(ui,3) == frame.ops.len().to_i32()-delta.len().to_i32()
+    let previous = -1
+    for d in delta {
+        assert d.index > previous
+        previous = d.index
+        let i = d.index.to_u64()
+        assert d.op.kind == frame.ops[i].kind
+        if d.op.kind == 5 {
+            assert d.op.offset == frame.ops[i].offset && d.op.length == 6
+        }
+        frame.ops[i] = d.op.clone()
+    }
+    same_frame(frame,expected)
+    delta.len()
+}
+
+test "single toggle patches preserve UTF-8 offsets, focus, interruption and settled state" {
+    let ui = input<i32>()
+    let ref = input<i32>()
+    incremental(mut ref,false)
+    let _ = frame_at(mut ui,linked_switch(false),0.0,true)
+    let _ = frame_at(mut ref,linked_switch(false),0.0,true)
+    assert patch_kind(ui) == 0
+    let _ = route(mut ui,7,0.0,0.0)
+    let _ = route(mut ref,7,0.0,0.0)
+    let up = frame_at(mut ui,linked_switch(true),10.0,true)
+    let _ = frame_at(mut ref,linked_switch(true),10.0,true)
+    assert up.ops[1].ink == 0xffebfaff && patch_kind(ref) == 0
+    for ms in [10.0f64,10.125,48.5,90.0,90.0] {
+        let full = frame_at(mut ref,linked_switch(true),ms,true)
+        let n = compare_toggle(mut ui,mut up,full,ms)
+        if ms == 10.0 { assert n == 0 }
+        if ms == 10.125 { assert n == 1 }
+        if ms == 48.5 { assert n == 3 }
+        assert animating(ui) && animating(ref)
+    }
+    let back = frame_at(mut ui,linked_switch(false),118.25,true)
+    let _ = frame_at(mut ref,linked_switch(false),118.25,true)
+    for ms in [119.5f64,145.0,267.0,298.25] {
+        let full = frame_at(mut ref,linked_switch(false),ms,true)
+        let _ = compare_toggle(mut ui,mut back,full,ms)
+        assert animating(ui) == animating(ref)
+    }
+    assert !animating(ui) && patch_kind(ui) == 0 && toggle_patch(mut ui).is_none()
+    let fresh = frame_at(mut ui,linked_switch(false),300.0,true)
+    same_frame(fresh,back)
+    let _ = frame_at(mut ui,linked_switch(false),310.0,true)
+    assert work(ui,1) == 2
+}
+
+test "input, zero-alpha rails and reduced motion invalidate toggle patches" {
+    let ui = input<i32>()
+    let ref = input<i32>()
+    incremental(mut ref,false)
+    let _ = frame_at(mut ui,linked_switch(false),0.0,true)
+    let _ = frame_at(mut ref,linked_switch(false),0.0,true)
+    let _ = route(mut ui,6,192.0,40.0)
+    let _ = route(mut ref,6,192.0,40.0)
+    let up = frame_at(mut ui,linked_switch(true),10.0,true)
+    let _ = frame_at(mut ref,linked_switch(true),10.0,true)
+    let full = frame_at(mut ref,linked_switch(true),88.0,true)
+    assert compare_toggle(mut ui,mut up,full,88.0) == 3
+    let _ = route(mut ui,1,192.0,40.0)
+    assert patch_kind(ui) == 0 && toggle_patch(mut ui).is_none()
+    let _ = frame_at(mut ui,linked_switch(true),95.0,true)
+    assert patch_kind(ui) == 3
+    let _ = route(mut ui,4,0.0,0.0)
+    assert toggle_patch(mut ui).is_none()
+    let _ = frame_at(mut ui,linked_switch(true),97.0,true)
+    set_time(mut ui,98.0,false)
+    assert toggle_patch(mut ui).is_none()
+    let _ = frame_at(mut ui,linked_switch(true),100.0,false)
+    assert !animating(ui)
+    let _ = frame_at(mut ui,switch_at(false),110.0,true)
+    let hidden = toggle<i32>("Sync",true,7,0,transition: .{key: 3})
+    let _ = frame_at(mut ui,move hidden,115.0,true)
+    assert animating(ui) && toggle_patch(mut ui).is_none()
+    let hidden_end = toggle<i32>("Sync",true,7,0,transition: .{key: 3})
+    let settled = frame_at(mut ui,move hidden_end,350.0,true)
+    assert settled.ops.len() == 2 && settled.ops[0].kind == 2
+    let _ = frame_at(mut ui,switch_at(false),360.0,true)
+    incremental(mut ui,false)
+    assert toggle_patch(mut ui).is_none()
+}
+
+test "simultaneous motion, duplicate keys and ancestor entrances require ordinary toggle rendering" {
+    let ui = input<i32>()
+    let _ = frame_at(mut ui,row<i32>([switch_at(false),meter(0)],.{}),0.0,true)
+    let _ = frame_at(mut ui,row<i32>([switch_at(true),meter(80)],.{}),10.0,true)
+    assert animating(ui) && patch_kind(ui) == 0 && toggle_patch(mut ui).is_none()
+    let _ = frame_at(mut ui,row<i32>([switch_at(false),switch_at(true)],.{}),40.0,true)
+    assert animating(ui) && patch_kind(ui) == 0 && toggle_patch(mut ui).is_none()
+    let _ = frame_at(mut ui,enter<i32>(switch_at(true),key: 8,duration_ms: 50),70.0,true)
+    assert animating(ui) && patch_kind(ui) == 0 && toggle_patch(mut ui).is_none()
+    let _ = frame_at(mut ui,enter<i32>(switch_at(true),key: 8,duration_ms: 50),130.0,true)
+    assert patch_kind(ui) == 3 && toggle_patch(mut ui).is_some()
+}

@@ -1,0 +1,107 @@
+ProductName:		macOS
+ProductVersion:		26.5
+BuildVersion:		25F71
+blood 0.0.28 (#43475fb3, store vintage #b6a0044a)
+Release, animated, 16 gestures per case per run, 24 runs
+Single offscreen QQuickWindow, QQuickRenderControl, separate modules, one untimed audit before measurements.
+Phase 6 run 0, Apple M1, Qt 6.10.2, 1000x620 px, DPR 1
+Phase 7 run 0, Apple M1, Qt 6.10.2, 1000x620 px, DPR 1
+Phase 7 Sync run 0, 22/22 changed labels reused a previous tint.
+Audit across 80 frames, 0 changed pixels, largest channel delta 0/255.
+Pair 0 matched 80 Blood frames.
+Phase 6 run 1, Apple M1, Qt 6.10.2, 1000x620 px, DPR 1
+Phase 7 run 1, Apple M1, Qt 6.10.2, 1000x620 px, DPR 1
+Phase 7 Sync run 1, 176/176 changed labels reused a previous tint.
+Pair 1 matched 544 Blood frames.
+Phase 7 run 2, Apple M1, Qt 6.10.2, 1000x620 px, DPR 1
+Phase 7 Sync run 2, 176/176 changed labels reused a previous tint.
+Phase 6 run 2, Apple M1, Qt 6.10.2, 1000x620 px, DPR 1
+Pair 2 matched 544 Blood frames.
+Phase 6 run 3, Apple M1, Qt 6.10.2, 1000x620 px, DPR 1
+Phase 7 run 3, Apple M1, Qt 6.10.2, 1000x620 px, DPR 1
+Phase 7 Sync run 3, 176/176 changed labels reused a previous tint.
+Pair 3 matched 544 Blood frames.
+Phase 7 run 4, Apple M1, Qt 6.10.2, 1000x620 px, DPR 1
+Phase 7 Sync run 4, 176/176 changed labels reused a previous tint.
+Phase 6 run 4, Apple M1, Qt 6.10.2, 1000x620 px, DPR 1
+Pair 4 matched 544 Blood frames.
+Phase 6 run 5, Apple M1, Qt 6.10.2, 1000x620 px, DPR 1
+Phase 7 run 5, Apple M1, Qt 6.10.2, 1000x620 px, DPR 1
+Phase 7 Sync run 5, 176/176 changed labels reused a previous tint.
+Pair 5 matched 544 Blood frames.
+Phase 7 run 6, Apple M1, Qt 6.10.2, 1000x620 px, DPR 1
+Phase 7 Sync run 6, 176/176 changed labels reused a previous tint.
+Phase 6 run 6, Apple M1, Qt 6.10.2, 1000x620 px, DPR 1
+Pair 6 matched 544 Blood frames.
+Phase 6 run 7, Apple M1, Qt 6.10.2, 1000x620 px, DPR 1
+Phase 7 run 7, Apple M1, Qt 6.10.2, 1000x620 px, DPR 1
+Phase 7 Sync run 7, 176/176 changed labels reused a previous tint.
+Pair 7 matched 544 Blood frames.
+Phase 7 run 8, Apple M1, Qt 6.10.2, 1000x620 px, DPR 1
+Phase 7 Sync run 8, 176/176 changed labels reused a previous tint.
+Phase 6 run 8, Apple M1, Qt 6.10.2, 1000x620 px, DPR 1
+Pair 8 matched 544 Blood frames.
+Phase 6 run 9, Apple M1, Qt 6.10.2, 1000x620 px, DPR 1
+Phase 7 run 9, Apple M1, Qt 6.10.2, 1000x620 px, DPR 1
+Phase 7 Sync run 9, 176/176 changed labels reused a previous tint.
+Pair 9 matched 544 Blood frames.
+Phase 7 run 10, Apple M1, Qt 6.10.2, 1000x620 px, DPR 1
+Phase 7 Sync run 10, 176/176 changed labels reused a previous tint.
+Phase 6 run 10, Apple M1, Qt 6.10.2, 1000x620 px, DPR 1
+Pair 10 matched 544 Blood frames.
+Phase 6 run 11, Apple M1, Qt 6.10.2, 1000x620 px, DPR 1
+Phase 7 run 11, Apple M1, Qt 6.10.2, 1000x620 px, DPR 1
+Phase 7 Sync run 11, 176/176 changed labels reused a previous tint.
+Pair 11 matched 544 Blood frames.
+Phase 7 run 12, Apple M1, Qt 6.10.2, 1000x620 px, DPR 1
+Phase 7 Sync run 12, 176/176 changed labels reused a previous tint.
+Phase 6 run 12, Apple M1, Qt 6.10.2, 1000x620 px, DPR 1
+Pair 12 matched 544 Blood frames.
+Phase 6 run 13, Apple M1, Qt 6.10.2, 1000x620 px, DPR 1
+Phase 7 run 13, Apple M1, Qt 6.10.2, 1000x620 px, DPR 1
+Phase 7 Sync run 13, 176/176 changed labels reused a previous tint.
+Pair 13 matched 544 Blood frames.
+Phase 7 run 14, Apple M1, Qt 6.10.2, 1000x620 px, DPR 1
+Phase 7 Sync run 14, 176/176 changed labels reused a previous tint.
+Phase 6 run 14, Apple M1, Qt 6.10.2, 1000x620 px, DPR 1
+Pair 14 matched 544 Blood frames.
+Phase 6 run 15, Apple M1, Qt 6.10.2, 1000x620 px, DPR 1
+Phase 7 run 15, Apple M1, Qt 6.10.2, 1000x620 px, DPR 1
+Phase 7 Sync run 15, 176/176 changed labels reused a previous tint.
+Pair 15 matched 544 Blood frames.
+Phase 7 run 16, Apple M1, Qt 6.10.2, 1000x620 px, DPR 1
+Phase 7 Sync run 16, 176/176 changed labels reused a previous tint.
+Phase 6 run 16, Apple M1, Qt 6.10.2, 1000x620 px, DPR 1
+Pair 16 matched 544 Blood frames.
+Phase 6 run 17, Apple M1, Qt 6.10.2, 1000x620 px, DPR 1
+Phase 7 run 17, Apple M1, Qt 6.10.2, 1000x620 px, DPR 1
+Phase 7 Sync run 17, 176/176 changed labels reused a previous tint.
+Pair 17 matched 544 Blood frames.
+Phase 7 run 18, Apple M1, Qt 6.10.2, 1000x620 px, DPR 1
+Phase 7 Sync run 18, 176/176 changed labels reused a previous tint.
+Phase 6 run 18, Apple M1, Qt 6.10.2, 1000x620 px, DPR 1
+Pair 18 matched 544 Blood frames.
+Phase 6 run 19, Apple M1, Qt 6.10.2, 1000x620 px, DPR 1
+Phase 7 run 19, Apple M1, Qt 6.10.2, 1000x620 px, DPR 1
+Phase 7 Sync run 19, 176/176 changed labels reused a previous tint.
+Pair 19 matched 544 Blood frames.
+Phase 7 run 20, Apple M1, Qt 6.10.2, 1000x620 px, DPR 1
+Phase 7 Sync run 20, 176/176 changed labels reused a previous tint.
+Phase 6 run 20, Apple M1, Qt 6.10.2, 1000x620 px, DPR 1
+Pair 20 matched 544 Blood frames.
+Phase 6 run 21, Apple M1, Qt 6.10.2, 1000x620 px, DPR 1
+Phase 7 run 21, Apple M1, Qt 6.10.2, 1000x620 px, DPR 1
+Phase 7 Sync run 21, 176/176 changed labels reused a previous tint.
+Pair 21 matched 544 Blood frames.
+Phase 7 run 22, Apple M1, Qt 6.10.2, 1000x620 px, DPR 1
+Phase 7 Sync run 22, 176/176 changed labels reused a previous tint.
+Phase 6 run 22, Apple M1, Qt 6.10.2, 1000x620 px, DPR 1
+Pair 22 matched 544 Blood frames.
+Phase 6 run 23, Apple M1, Qt 6.10.2, 1000x620 px, DPR 1
+Phase 7 run 23, Apple M1, Qt 6.10.2, 1000x620 px, DPR 1
+Phase 7 Sync run 23, 176/176 changed labels reused a previous tint.
+Pair 23 matched 544 Blood frames.
+Phase 7 run 24, Apple M1, Qt 6.10.2, 1000x620 px, DPR 1
+Phase 7 Sync run 24, 176/176 changed labels reused a previous tint.
+Phase 6 run 24, Apple M1, Qt 6.10.2, 1000x620 px, DPR 1
+Pair 24 matched 544 Blood frames.

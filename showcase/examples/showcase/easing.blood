@@ -1,0 +1,272 @@
+namespace showcase
+
+@derive(Copy, std.Json)
+priv struct EasingState {
+    shape:i32=1
+    duration:i32=8
+    seek:i32=3500
+    forward:bool=false
+    grid:bool=true
+    velocity:bool=false
+    fps:i32=60
+    distance:i32=320
+    x1:i32=25
+    y1:i32=0
+    x2:i32=35
+    y2:i32=100
+    compare:bool=true
+}
+
+priv fn easing_update(mut s:EasingState,id:i32,value:i32) {
+    match id {
+        1=>s.shape=std.num.clamp(value,0,3)
+        2=>s.duration=std.num.clamp(value,1,30)
+        3=>s.seek=std.num.clamp(value,0,10000)
+        4=>s.forward=!s.forward
+        5=>s.grid=!s.grid
+        6=>s.velocity=!s.velocity
+        7=>s.compare=!s.compare
+        8=>s.distance=std.num.clamp(value,10,1200)
+        10 | 11 | 12 | 13=>s.shape=id-10
+        14 | 15 | 16=>s.fps=match id {14=>30,15=>60,_=>120}
+        17 | 18=>{
+            let n=s.duration*s.fps/10
+            let frame=(s.seek*n+5000)/10000
+            let next=std.num.clamp(frame+(if id==18 {1} else {-1}),0,n)
+            s.seek=(10000*next+n/2)/n
+        }
+        20=>s.x1=std.num.clamp(value,5,95)
+        21=>s.y1=std.num.clamp(value,0,100)
+        22=>s.x2=std.num.clamp(value,5,95)
+        23=>s.y2=std.num.clamp(value,0,100)
+        24=>{
+            let x=s.x1
+            let y=s.y1
+            s.x1=100-s.x2
+            s.y1=100-s.y2
+            s.x2=100-x
+            s.y2=100-y
+        }
+        _=>{}
+    }
+}
+
+// The independent variable is elapsed time, not the Bézier parameter.
+// Solve the monotone x component before evaluating y and dy/dx.
+priv fn easing_position(a:f64,b:f64,t:f64) -> f64 {
+    let u=1.0-t
+    t*(3.0*u*u*a+3.0*u*t*b+t*t)
+}
+priv fn easing_rate(a:f64,b:f64,t:f64) -> f64 {
+    let u=1.0-t
+    3.0*(u*u*a+2.0*t*u*(b-a)+t*t*(1.0-b))
+}
+
+priv fn easing_sample(s:EasingState,time:f64,rate:bool) -> f64 {
+    if s.shape==0 {return if rate {1.0} else {time}}
+    if s.shape==1 {return if rate {3.0*(1.0-time)*(1.0-time)} else {1.0-(1.0-time)*(1.0-time)*(1.0-time)}}
+    if s.shape==2 {return if rate {6.0*time*(1.0-time)} else {time*time*(3.0-2.0*time)}}
+    let xa=s.x1.to_f64()/100.0
+    let xb=s.x2.to_f64()/100.0
+    let ya=s.y1.to_f64()/100.0
+    let yb=s.y2.to_f64()/100.0
+    let lo=0.0
+    let hi=1.0
+    for _ in 0..24 {
+        let mid=(lo+hi)*0.5
+        if easing_position(xa,xb,mid)<time {lo=mid} else {hi=mid}
+    }
+    let t=if time==0.0 || time==1.0 {time} else {(lo+hi)*0.5}
+    if rate {easing_rate(ya,yb,t)/easing_rate(xa,xb,t)} else {easing_position(ya,yb,t)}
+}
+
+priv fn easing_decimal(i:i32) -> str {
+    "${i/100}.${i/10%10}${i%10}"
+}
+
+priv fn easing_inspect(s:EasingState) -> bqt.Node<Action> {
+    let a=bqt.art()
+    let bg:u32=0xff0b1320
+    let accent:u32=0xff75e9c7
+    let dim:u32=0xff9bacbf
+    let ink:u32=0xfff3f7fb
+    let warm:u32=0xffffbe68
+    let track:u32=0xff263449
+    let t=s.seek.to_f64()/10000.0
+    let n=s.duration*s.fps/10
+    let frame=(s.seek*n+5000)/10000
+    let ms=(s.seek*s.duration+50)/100
+    let points:Vec<f64>=[]
+    let top=1.0
+    if s.velocity {
+        for i in 0..=160 {
+            top=std.f64.max(top,easing_sample(s,i.to_f64()/160.0,true))
+        }
+        top=std.f64.ceil(top)
+    }
+    bqt.box(mut a,0.0,0.0,692.0,644.0,0.0,bg)
+    studio_note(mut a,32.0,24.0,263.0,if s.velocity {"VELOCITY    /    NORMALIZED"} else {"POSITION    /    NORMALIZED"},dim)
+    let title=match s.shape {0=>"Linear",1=>"Cubic out",2=>"Smoothstep",_=>"Cubic Bézier"}
+    studio_type(mut a,31.0,47.0,280.0,46.0,title,28.0,650.0,ink)
+    for i in 0..3i32 {
+        let on=match i {0=>s.velocity,1=>s.compare,_=>s.grid}
+        let label=match i {0=>if s.velocity {"Position"} else {"Velocity"},1=>"Linear ref.",_=>"Grid"}
+        studio_key(mut a,326.0+i.to_f64()*114.0,33.0,106.0,42.0,if i==0 {6} else if i==1 {7} else {5},
+                   label,15.0,if i>0 && on {0xff274942} else {track},if i>0 && on {accent} else {ink})
+    }
+    bqt.box(mut a,76.0,112.0,576.0,284.0,3.0,0xff101d2d)
+    if s.grid {
+        for i in 0..=8i32 {
+            let x=76.0+72.0*i.to_f64()
+            let y=112.0+35.5*i.to_f64()
+            bqt.line(mut a,x,112.0,x,396.0,1.0,track)
+            bqt.line(mut a,76.0,y,652.0,y,1.0,track)
+        }
+    }
+    for i in 0..=4i32 {
+        let y=381.0-i.to_f64()*71.0
+        let tick=if s.velocity {easing_decimal(top.to_i32()*i*25)} else {"${i*25}%"}
+        studio_end(mut a,9.0,y,54.0,30.0,tick,13.0,dim)
+    }
+    if s.compare {
+        for i in 0..24i32 {
+            let x=76.0+i.to_f64()*24.0
+            let y=396.0-284.0*(if s.velocity {1.0/top} else {i.to_f64()/24.0})
+            bqt.line(mut a,x,y,x+14.0,if s.velocity {y} else {y-6.9},2.0,dim)
+        }
+    }
+    if s.shape==3 && !s.velocity {
+        let u=76.0+5.76*s.x1.to_f64()
+        let v=396.0-2.84*s.y1.to_f64()
+        let x=76.0+5.76*s.x2.to_f64()
+        let y=396.0-2.84*s.y2.to_f64()
+        bqt.line(mut a,76.0,396.0,u,v,2.0,0xffa493e7)
+        bqt.line(mut a,652.0,112.0,x,y,2.0,0xffa493e7)
+        bqt.dot(mut a,u,v,7.0,0xffa493e7)
+        bqt.dot(mut a,x,y,7.0,0xffa493e7)
+    }
+    for i in 0..=160 {
+        let time=i.to_f64()/160.0
+        let y=396.0-284.0*easing_sample(s,time,s.velocity)/top
+        let x=76.0+576.0*time
+        points.push(x)
+        points.push(y)
+        if i%4==0 {bqt.line(mut a,x,y,x,396.0,1.0,0x2b75e9c7)}
+    }
+    bqt.poly(mut a,move points,4.0,accent)
+    let h=396.0-284.0*easing_sample(s,t,s.velocity)/top
+    let p=76.0+576.0*t
+    bqt.line(mut a,p,108.0,p,404.0,1.5,warm)
+    bqt.line(mut a,76.0,h,p,h,1.0,warm)
+    bqt.dot(mut a,p,h,10.0,warm)
+    bqt.dot(mut a,p,h,5.5,bg)
+    bqt.drag(mut a,76.0,102.0,576.0,304.0,3,0,10000,s.seek)
+    studio_range(mut a,76.0,427.0,576.0,3,0,10000,s.seek,track,warm)
+    studio_type(mut a,76.0,445.0,90.0,24.0,"0 ms",14.0,550.0,dim)
+    studio_end(mut a,520.0,445.0,132.0,24.0,"${s.duration*100} ms",14.0,dim)
+    bqt.word(mut a,157.0,445.0,415.0,24.0,"Scrub time   /   ${easing_decimal(s.seek)}%",.{size:15.0,weight:570.0,ink:warm,align:.Center})
+    let output=easing_sample(s,t,false)
+    let dist=std.f64.round(output*s.distance.to_f64()).to_i32()
+    let speed=std.f64.round(easing_sample(s,t,true)*s.distance.to_f64()*10.0/s.duration.to_f64()).to_i32()
+    bqt.box(mut a,32.0,491.0,628.0,1.0,0.0,track)
+    for i in 0..3i32 {
+        let x=32.0+205.0*i.to_f64()
+        let label=match i {0=>"ELAPSED",1=>"POSITION",_=>"SPEED"}
+        let value=match i {0=>"${ms} ms",1=>"${dist} px",_=>"${speed} px/s"}
+        studio_note(mut a,x,503.0,195.0,label,dim)
+        studio_type(mut a,x,524.0,216.0,38.0,value,24.0,640.0,if i==0 {warm} else {accent})
+    }
+    studio_key(mut a,32.0,578.0,54.0,42.0,17,"−",21.0,track,ink)
+    studio_type(mut a,99.0,578.0,169.0,42.0,"Frame ${frame} / ${n}",16.0,560.0,ink)
+    studio_key(mut a,262.0,578.0,54.0,42.0,18,"+",21.0,track,ink)
+    for i in 0..3i32 {
+        let rate:i32=match i {0=>30,1=>60,_=>120}
+        studio_key(mut a,362.0+i.to_f64()*102.0,578.0,94.0,42.0,14+i,"${rate} fps",15.0,
+                   if rate==s.fps {accent} else {track},if rate==s.fps {bg} else {ink})
+    }
+    board(move a,692.0,644.0,.{basis:692.0})
+}
+
+priv fn easing_view(s:EasingState) -> bqt.Node<Action> {
+    let a=bqt.art()
+    let accent:u32=0xff75e9c7
+    let dim:u32=0xffa9bad1
+    let ink:u32=0xfff3f7fb
+    let bg:u32=0xff182437
+    let track:u32=0xff2f4058
+    studio_note(mut a,0.0,0.0,330.0,"TIMING FUNCTION",dim)
+    for i in 0..4i32 {
+        let name=match i {0=>"Linear",1=>"Out",2=>"In-out",_=>"Bézier"}
+        studio_key(mut a,i.to_f64()*94.0,35.0,88.0,42.0,10+i,name,15.0,
+                   if s.shape==i {accent} else {track},if s.shape==i {bg} else {ink})
+    }
+    for i in 0..2i32 {
+        let y=103.0+75.0*i.to_f64()
+        let label=if i==0 {"Duration"} else {"Travel"}
+        let value=if i==0 {"${s.duration*100} ms"} else {"${s.distance} px"}
+        studio_type(mut a,0.0,y,157.0,27.0,label,17.0,550.0,ink)
+        studio_end(mut a,175.0,y,195.0,27.0,value,18.0,accent)
+        if i==0 {studio_range(mut a,8.0,y+48.0,354.0,2,1,30,s.duration,track,accent)}
+        else {studio_range(mut a,8.0,y+48.0,354.0,8,10,1200,s.distance,track,accent)}
+    }
+    bqt.box(mut a,0.0,260.0,370.0,1.0,0.0,track)
+    let control=if s.shape==3 {
+        studio_note(mut a,0.0,278.0,330.0,"CONTROL POINTS",dim)
+        for i in 0..4i32 {
+            let x=(i%2).to_f64()*198.0
+            let y=318.0+(i/2).to_f64()*78.0
+            let label=match i {0=>"X₁",1=>"Y₁",2=>"X₂",_=>"Y₂"}
+            let n=match i {0=>s.x1,1=>s.y1,2=>s.x2,_=>s.y2}
+            studio_type(mut a,x,y,80.0,27.0,label,17.0,600.0,dim)
+            studio_end(mut a,x+65.0,y,107.0,27.0,easing_decimal(n),17.0,ink)
+            let margin=if i%2==0 {5} else {0}
+            studio_range(mut a,x+8.0,y+48.0,156.0,i+20,margin,100-margin,n,track,0xffbca5ff)
+        }
+        studio_type(mut a,0.0,479.0,370.0,30.0,
+                    "cubic-bezier(${easing_decimal(s.x1)}, ${easing_decimal(s.y1)}, ${easing_decimal(s.x2)}, ${easing_decimal(s.y2)})",17.0,550.0,ink)
+        studio_key(mut a,0.0,531.0,370.0,51.0,24,"Reverse timing",17.0,accent,bg)
+        board(move a,370.0,584.0,.{})
+    } else {
+        studio_note(mut a,0.0,281.0,358.0,"CURVE EQUATION",dim)
+        let expression=match s.shape {0=>"f(t) = t",1=>"f(t) = 1 − (1 − t)³",_=>"f(t) = t² (3 − 2t)"}
+        studio_type(mut a,0.0,310.0,370.0,49.0,expression,26.0,600.0,ink)
+        studio_note(mut a,0.0,390.0,335.0,"MOTION COMPARISON",dim)
+        let mode:bqt.Easing=match s.shape {1=>.EaseOut,2=>.EaseInOut,_=>.Linear}
+        let target=if s.forward {1000} else {0}
+        let ms=s.duration*100
+        bqt.column<Action>([
+            board(move a,370.0,416.0,.{basis:416.0}),
+            bqt.row<Action>([
+                bqt.text<Action>("Linear",.{size:16.0,ink:dim},basis:88.0),
+                bqt.progress<Action>(.{value:target,high:1000},dim,transition:.{key:12,duration_ms:ms,easing:.Linear})
+            ],basis:44.0),
+            bqt.row<Action>([
+                bqt.text<Action>("Selected",.{size:16.0,ink:accent},basis:88.0),
+                bqt.progress<Action>(.{value:target,high:1000},accent,transition:.{key:13,duration_ms:ms,easing:mode})
+            ],basis:44.0),
+            bqt.space<Action>(.{}),
+            pad(if s.forward {"Run backward"} else {"Run forward"},4,accent,bg,17.0,.{basis:53.0,radius:8.0})
+        ],.{})
+    }
+    bqt.row<Action>([
+        easing_inspect(s),
+        bqt.column<Action>([move control],inset_x:29.0,inset_y:30.0,background:bg)
+    ],.{})
+}
+
+test "Bézier timing solves the x coordinate and reversal mirrors the curve" {
+    let s=EasingState {}
+    assert easing_sample(s,0.5,false)==0.875
+    easing_update(mut s,13,0)
+    easing_update(mut s,20,5)
+    easing_update(mut s,22,95)
+    assert std.f64.abs(easing_sample(s,0.5,false)-0.5)<0.00001
+    let f=easing_sample(s,0.26,false)
+    easing_update(mut s,24,0)
+    assert std.f64.abs(f+easing_sample(s,0.74,false)-1.0)<0.00001
+    easing_update(mut s,3,0)
+    easing_update(mut s,18,0)
+    assert s.seek==208
+    easing_update(mut s,17,0)
+    assert s.seek==0
+}

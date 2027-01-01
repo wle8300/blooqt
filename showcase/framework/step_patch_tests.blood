@@ -1,0 +1,139 @@
+namespace bqt
+
+priv fn stepped(value: i32, accent: u32) -> Node<i32> {
+    steps<i32>(.{value,low: -1,high: 7},9,accent,
+               transition: .{key: 22,duration_ms: 200,easing: .EaseInOut})
+}
+
+priv fn retained_steps(value: i32) -> Node<i32> {
+    column<i32>([
+        retain<i32>(text<i32>("Fan",.{},.{}),1,0),
+        retain<i32>(row<i32>([retained_bar(value)],.{}),2,value)
+    ],.{})
+}
+
+priv fn retained_bar(value: i32) -> Node<i32> {
+    retain<i32>(stepped(value,0xff91e5ff),3,value)
+}
+
+priv fn compare_steps(mut ui: Input<i32>, mut frame: Frame, reference: Frame, ms: f64) {
+    set_time(mut ui,ms,true)
+    assert patch_kind(ui) == 1
+    let .Some(changes) = step_patch(mut ui) else { assert false; return }
+    assert changes.len() <= 8 && work(ui,0) == 0 && work(ui,1) == 2 && work(ui,2) == 0
+    assert work(ui,3) == frame.ops.len().to_i32() - changes.len().to_i32()
+    assert bqt.scope(ui,1,7) == 1.0
+    for change in changes {
+        let i = change.index.to_u64()
+        assert frame.ops[i].kind == 1 && frame.ops[i].ink != change.ink
+        frame.ops[i].ink = change.ink
+    }
+    same_frame(frame,reference)
+}
+
+priv fn same_frame(frame: Frame, reference: Frame) {
+    assert frame.text == reference.text && frame.ops.len() == reference.ops.len()
+    for i in 0..frame.ops.len() {
+        let a = frame.ops[i]
+        let b = reference.ops[i]
+        assert a.kind == b.kind && a.ink == b.ink && a.x == b.x && a.y == b.y
+        assert a.w == b.w && a.h == b.h && a.a == b.a && a.b == b.b && a.c == b.c && a.d == b.d
+        assert a.offset == b.offset && a.length == b.length
+    }
+}
+
+test "stepped colors match full frames through dropped ticks, retarget and completion" {
+    let ui = input<i32>()
+    let reference = input<i32>()
+    incremental(mut reference,false)
+    let _ = frame_at(mut ui,retained_steps(0),0.0,true)
+    let _ = frame_at(mut reference,retained_steps(0),0.0,true)
+    assert step_patch(mut ui).is_none()
+    let _ = route(mut ui,6,210.0,60.0)
+    let _ = route(mut reference,6,210.0,60.0)
+    let up = frame_at(mut ui,retained_steps(7),10.0,true)
+    let _ = frame_at(mut reference,retained_steps(7),10.0,true)
+    for ms in [10.0f64,21.5,62.0,125.0,125.0] {
+        let full = frame_at(mut reference,retained_steps(7),ms,true)
+        compare_steps(mut ui,mut up,full,ms)
+        assert animating(ui) && animating(reference)
+    }
+    let down = frame_at(mut ui,retained_steps(-1),145.0,true)
+    let _ = frame_at(mut reference,retained_steps(-1),145.0,true)
+    for ms in [145.0f64,180.0,271.0,345.0] {
+        let full = frame_at(mut reference,retained_steps(-1),ms,true)
+        compare_steps(mut ui,mut down,full,ms)
+        assert animating(ui) == animating(reference)
+    }
+    assert !animating(ui) && step_patch(mut ui).is_none()
+    let _ = frame_at(mut ui,retained_steps(-1),350.0,true)
+    let _ = frame_at(mut ui,retained_steps(-1),360.0,true)
+    assert work(ui,1) == 2
+    let _ = frame_at(mut ui,retained_steps(1),400.0,true)
+    assert animating(ui)
+}
+
+priv fn mixed_steps(value: i32) -> Node<i32> {
+    column<i32>([retained_bar(value),retain<i32>(meter(value),4,value)],.{})
+}
+
+test "other active scopes and ancestor fades require full rendering" {
+    let ui = input<i32>()
+    let _ = frame_at(mut ui,mixed_steps(0),0.0,true)
+    let _ = frame_at(mut ui,mixed_steps(7),10.0,true)
+    set_time(mut ui,50.0,true)
+    assert step_patch(mut ui).is_none() && animating(ui)
+    let _ = frame_at(mut ui,enter<i32>(retained_bar(0),key: 9,duration_ms: 100),60.0,true)
+    assert step_patch(mut ui).is_none() && animating(ui)
+    let _ = frame_at(mut ui,enter<i32>(retained_bar(0),key: 9,duration_ms: 100),170.0,true)
+    assert step_patch(mut ui).is_some() && animating(ui)
+}
+
+test "skipped fills, input and motion mode changes invalidate step patches" {
+    let ui = input<i32>()
+    let _ = frame_at(mut ui,stepped(0,0),0.0,true)
+    let _ = frame_at(mut ui,stepped(7,0),10.0,true)
+    assert step_patch(mut ui).is_none()
+    let _ = frame_at(mut ui,stepped(7,0x00112233),15.0,true)
+    assert step_patch(mut ui).is_none()
+    let _ = frame_at(mut ui,retained_steps(0),20.0,true)
+    let _ = route(mut ui,7,0.0,0.0)
+    assert step_patch(mut ui).is_none()
+    let _ = frame_at(mut ui,retained_steps(0),30.0,true)
+    set_time(mut ui,40.0,false)
+    assert step_patch(mut ui).is_none()
+    let _ = frame_at(mut ui,retained_steps(0),40.0,false)
+    assert !animating(ui)
+}
+
+priv fn wide_bar(value: i32) -> Node<i32> {
+    steps<i32>(.{value,high: 128},9,0xff91e5ff,transition: .{key: 22})
+}
+
+test "narrow step bars decline patches and a complete jump can change all 128 inks" {
+    let ui = input<i32>()
+    let _ = frame_at(mut ui,wide_bar(0),0.0,true)
+    let _ = frame_at(mut ui,wide_bar(128),10.0,true)
+    assert step_patch(mut ui).is_none()
+    let _ = render(mut ui,wide_bar(128),.{title: "",width: 1600,height: 80},1600.0,80.0)
+    set_time(mut ui,300.0,true)
+    assert patch_kind(ui) == 1
+    let .Some(changes) = step_patch(mut ui) else { assert false; return }
+    assert changes.len() == 128 && !animating(ui)
+    for i in 0..changes.len() {
+        assert changes[i].index == 3 + i.to_i32() && changes[i].ink == 0xff91e5ff
+    }
+}
+
+test "duplicate motion keys and disabled retention prevent step patches" {
+    let ui = input<i32>()
+    let _ = frame_at(mut ui,stepped(0,0xff91e5ff),0.0,true)
+    let both = column<i32>([stepped(7,0xff91e5ff),stepped(4,0xff91e5ff)],.{})
+    let _ = frame_at(mut ui,move both,10.0,true)
+    assert step_patch(mut ui).is_none()
+    let _ = frame_at(mut ui,stepped(7,0xff91e5ff),20.0,true)
+    incremental(mut ui,false)
+    assert step_patch(mut ui).is_none()
+    let _ = frame_at(mut ui,stepped(7,0xff91e5ff),30.0,true)
+    assert animating(ui) && step_patch(mut ui).is_none()
+}

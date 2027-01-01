@@ -1,0 +1,268 @@
+namespace showcase
+
+@derive(Copy,std.Json)
+priv struct LightsPlan {
+    lounge:i32=80
+    kitchen:i32=62
+    study:i32=40
+    bedroom:i32=14
+    warmth:i32=1
+}
+@derive(Copy,std.Json)
+priv struct LightsState {
+    picked:i32=0
+    plan:LightsPlan=LightsPlan {}
+    saved:LightsPlan=LightsPlan {}
+    stored:bool=false
+    scenes:bool=false
+    timer:i32=30
+    remaining:i32=0
+}
+priv const LIGHTS_INK:u32=0xff2e2826
+priv const LIGHTS_GREY:u32=0xff746960
+priv const LIGHTS_WALL:u32=0xffefe5ce
+priv const LIGHTS_WOOD:u32=0xffbc9262
+priv const LIGHTS_FLOOR:u32=0xff362f2a
+
+priv fn lights_name(i:i32) -> str {
+    match i { 0=>"Lounge", 1=>"Kitchen", 2=>"Study", _=>"Bedroom" }
+}
+priv fn lights_level(s:LightsPlan,i:i32) -> i32 {
+    match i { 0=>s.lounge, 1=>s.kitchen, 2=>s.study, _=>s.bedroom }
+}
+priv fn lights_tone(s:LightsPlan) -> u32 {
+    match s.warmth { 0=>0xffffa751,1=>0xffffdf99,_=>0xffc1e1ff }
+}
+priv fn lights_set(mut s:LightsState,n:i32) {
+    match s.picked {
+        0=>s.plan.lounge=n
+        1=>s.plan.kitchen=n
+        2=>s.plan.study=n
+        _=>s.plan.bedroom=n
+    }
+}
+priv fn lights_off(mut s:LightsState) {
+    s.plan=LightsPlan {lounge:0,kitchen:0,study:0,bedroom:0,warmth:s.plan.warmth}
+    s.remaining=0
+}
+priv fn lights_update(mut s:LightsState,id:i32,value:i32) {
+    if id>=10 && id<=13 { s.picked=id-10; s.scenes=false; return }
+    if id>=20 && id<=22 { s.plan.warmth=id-20; return }
+    match id {
+        1=>lights_set(mut s,std.num.clamp(value,0,100))
+        3=>s.plan=LightsPlan {lounge:75,kitchen:100,study:90,bedroom:45,warmth:2}
+        4=>s.plan=LightsPlan {lounge:18,kitchen:12,study:0,bedroom:0,warmth:0}
+        5=>s.plan=LightsPlan {lounge:0,kitchen:0,study:0,bedroom:8,warmth:0}
+        6=>lights_off(mut s)
+        7=>s.scenes=true
+        8=>s.scenes=false
+        9=>{ let n=lights_level(s.plan,s.picked); lights_set(mut s,if n>0 {0} else {75}) }
+        30=>{ s.stored=true; s.saved=s.plan }
+        31=>{ if s.stored { s.plan=s.saved } }
+        32=>s.timer=std.num.clamp(value,1,12)*5
+        33=>s.remaining=if s.remaining==0 {s.timer} else {0}
+        34=>{ if s.remaining>5 { s.remaining-=5 } else if s.remaining>0 { lights_off(mut s) } }
+        _=>{}
+    }
+}
+
+priv fn lights_lamp(mut a:bqt.Art,x:f64,y:f64,n:i32,tone:u32) {
+    for i in 0..7i32 {
+        let power=(n*(i+1)/38).to_u32()
+        bqt.dot(mut a,x,y,60.0-i.to_f64()*8.0,(tone & 0xffffff) | (power<<24))
+    }
+    bqt.dot(mut a,x,y,14.0,0x46000000)
+    bqt.dot(mut a,x,y,10.0,if n>0 { tone } else { 0xff615650 })
+    bqt.dot(mut a,x,y,5.0,if n>0 { 0xfffffbec } else { 0xff8b807a })
+}
+priv fn lights_leaf(mut a:bqt.Art,x:f64,y:f64) {
+    bqt.dot(mut a,x+3.0,y+4.0,15.0,0x5a100d0b)
+    bqt.dot(mut a,x,y,13.0,0xffc2a57a)
+    for i in 0..7i32 {
+        let (dy,dx)=std.f64.sin_cos(i.to_f64()*2.0*std.f64.PI/7.0)
+        bqt.line(mut a,x,y,x+dx*17.0,y+dy*17.0,8.0,if i%2==0 { 0xff608768 } else { 0xff8baa72 })
+    }
+}
+priv fn lights_door(mut a:bqt.Art,x:f64,y:f64) {
+    bqt.line(mut a,x,y,x,y-34.0,3.0,LIGHTS_WALL)
+    let pts:Vec<f64>=[]
+    for i in 0..=12i32 {
+        let (dy,dx)=std.f64.sin_cos(i.to_f64()*std.f64.PI/24.0)
+        pts.push(x+34.0*dx)
+        pts.push(y-34.0*dy)
+    }
+    bqt.poly(mut a,move pts,1.0,0x99efe5ce)
+}
+priv fn lights_room(mut a:bqt.Art,s:LightsState,i:i32,x:f64,y:f64,w:f64,h:f64) {
+    let n=lights_level(s.plan,i)
+    let tone=lights_tone(s.plan)
+    let ink=(tone & 0xffffff) | ((n*9/10).to_u32()<<24)
+    bqt.box(mut a,x,y,w,h,1.0,LIGHTS_FLOOR)
+    for t in 1..10i32 {
+        let u=x+w*t.to_f64()/10.0
+        bqt.line(mut a,u,y,u,y+h,1.0,0x22d4b272)
+    }
+    bqt.box(mut a,x,y,w,h,1.0,ink)
+    bqt.hotspot(mut a,x,y,w,h,10+i)
+}
+
+priv fn lights_plan(mut a:bqt.Art,s:LightsState) {
+    let p=s.plan
+    let tone=lights_tone(p)
+    bqt.box(mut a,22.0,92.0,695.0,438.0,21.0,0xff211f21)
+    bqt.box(mut a,49.0,116.0,641.0,390.0,3.0,LIGHTS_WALL)
+    lights_room(mut a,s,0,56.0,123.0,341.0,192.0)
+    lights_room(mut a,s,1,403.0,123.0,280.0,192.0)
+    lights_room(mut a,s,2,56.0,321.0,250.0,178.0)
+    lights_room(mut a,s,3,312.0,321.0,371.0,178.0)
+    // Sofas, rug and coffee table.
+    bqt.box(mut a,94.0,172.0,164.0,115.0,5.0,0xff806654)
+    bqt.box(mut a,101.0,179.0,150.0,101.0,3.0,0xff957761)
+    bqt.box(mut a,75.0,174.0,54.0,115.0,12.0,0xffa19a86)
+    bqt.box(mut a,75.0,255.0,149.0,39.0,10.0,0xffa19a86)
+    for j in 0..3i32 {
+        bqt.box(mut a,89.0,179.0+37.0*j.to_f64(),35.0,33.0,6.0,0xffd4c9af)
+        bqt.box(mut a,95.0+j.to_f64()*41.0,257.0,39.0,26.0,5.0,0xffdcd1b9)
+    }
+    bqt.box(mut a,163.0,198.0,48.0,38.0,14.0,LIGHTS_WOOD)
+    bqt.box(mut a,169.0,205.0,21.0,14.0,2.0,0xffe1daba)
+    bqt.box(mut a,358.0,160.0,18.0,94.0,3.0,LIGHTS_WOOD)
+    bqt.line(mut a,358.0,170.0,358.0,243.0,5.0,0xff241d1c)
+    lights_leaf(mut a,302.0,268.0)
+    lights_lamp(mut a,282.0,194.0,p.lounge,tone)
+    // Kitchen work surface and three stools.
+    bqt.box(mut a,637.0,130.0,38.0,175.0,4.0,0xffc5bbad)
+    bqt.box(mut a,520.0,273.0,152.0,32.0,4.0,0xffc5bbad)
+    for j in 0..4i32 {
+        bqt.dot(mut a,649.0+(j%2).to_f64()*15.0,157.0+(j/2).to_f64()*17.0,6.0,0xff4b5251)
+    }
+    bqt.box(mut a,569.0,278.0,37.0,22.0,5.0,0xff788483)
+    bqt.box(mut a,469.0,199.0,114.0,39.0,5.0,LIGHTS_WOOD)
+    for i in 0..3i32 { bqt.dot(mut a,490.0+i.to_f64()*35.0,249.0,8.0,0xffead7b8) }
+    lights_lamp(mut a,528.0,218.0,p.kitchen,tone)
+    // Work desk and bedroom.
+    bqt.box(mut a,73.0,396.0,46.0,84.0,5.0,LIGHTS_WOOD)
+    bqt.box(mut a,81.0,407.0,9.0,55.0,3.0,0xff383535)
+    bqt.box(mut a,96.0,421.0,12.0,31.0,2.0,0xffe4d8bd)
+    bqt.dot(mut a,142.0,435.0,17.0,0xffaea28e)
+    lights_leaf(mut a,258.0,467.0)
+    lights_lamp(mut a,213.0,404.0,p.study,tone)
+    bqt.box(mut a,524.0,353.0,151.0,116.0,9.0,LIGHTS_WOOD)
+    bqt.box(mut a,529.0,357.0,137.0,108.0,9.0,0xffe2dac9)
+    bqt.box(mut a,528.0,357.0,90.0,108.0,8.0,0xff8b9a95)
+    bqt.box(mut a,545.0,357.0,9.0,108.0,1.0,0xffb6c2b3)
+    for i in 0..2i32 { bqt.box(mut a,627.0,361.0+52.0*i.to_f64(),30.0,46.0,6.0,0xfffff3da) }
+    lights_lamp(mut a,443.0,428.0,p.bedroom,tone)
+    for i in 0..2i32 {
+        let x=156.0+337.0*i.to_f64()
+        bqt.line(mut a,x,119.0,x+96.0,119.0,4.0,0xff89b7be)
+        bqt.line(mut a,x,502.0,x+96.0,502.0,4.0,0xff89b7be)
+    }
+    for j in 0..2i32 {
+        let x=238.0+185.0*j.to_f64()
+        bqt.box(mut a,x,315.0,37.0,6.0,0.0,LIGHTS_FLOOR)
+        lights_door(mut a,x,317.0)
+    }
+    bqt.box(mut a,397.0,257.0,6.0,48.0,0.0,LIGHTS_FLOOR)
+    for i in 0..4i32 {
+        let x=match i {0=>69.0,1=>416.0,2=>69.0,_=>325.0}
+        let y=if i<2 { 134.0 } else { 333.0 }
+        let name=lights_name(i)
+        let n=lights_level(p,i)
+        let selected=s.picked==i
+        bqt.box(mut a,x,y,156.0,32.0,8.0,if selected { 0xfff9ead5 } else { 0xd8201d1c })
+        sys_t(mut a,x+11.0,y+16.0,92.0,name,14.0,600.0,if selected { LIGHTS_INK } else { 0xfffcf8ef })
+        sys_r(mut a,x+88.0,y+16.0,58.0,"${n}%",14.0,650.0,if selected { LIGHTS_INK } else { tone })
+    }
+}
+
+priv fn lights_view(s:LightsState) -> bqt.Node<Action> {
+    let a=bqt.art()
+    let p=s.plan
+    let n=lights_level(p,s.picked)
+    let watts=(p.lounge*36+p.kitchen*22+p.study*12+p.bedroom*16+50)/100
+    bqt.box(mut a,0.0,0.0,1120.0,644.0,0.0,0xffeee9df)
+    sys_tag(mut a,34.0,24.0,310.0,"MAPLE HOUSE    /    LIGHTING",LIGHTS_GREY)
+    sys_t(mut a,32.0,60.0,436.0,"Ground floor",31.0,600.0,LIGHTS_INK)
+    sys_r(mut a,475.0,53.0,227.0,"${watts} W   ·   4 rooms",17.0,600.0,LIGHTS_GREY)
+    lights_plan(mut a,s)
+    for i in 0..3i32 {
+        let x=23.0+i.to_f64()*182.0
+        let name=match i {0=>"Daylight",1=>"Cinema",_=>"Bedtime"}
+        let bg:u32=match i {0=>0xffc8dfdb,1=>0xffd8cbe8,_=>0xffeaceac}
+        bqt.box(mut a,x,548.0,170.0,66.0,13.0,bg)
+        bqt.dot(mut a,x+28.0,581.0,11.0,LIGHTS_INK)
+        if i==0 {
+            for j in 0..8i32 {
+                let (dy,dx)=std.f64.sin_cos(j.to_f64()*std.f64.PI/4.0)
+                bqt.line(mut a,x+28.0+dx*14.0,581.0+dy*14.0,x+28.0+dx*17.0,581.0+dy*17.0,1.6,LIGHTS_INK)
+            }
+        } else if i==1 { bqt.poly(mut a,[x+25.0,575.0,x+34.0,581.0,x+25.0,587.0],0.0,bg) }
+        else { bqt.dot(mut a,x+34.0,576.0,9.0,bg) }
+        sys_t(mut a,x+55.0,581.0,105.0,name,17.0,600.0,LIGHTS_INK)
+        bqt.hotspot(mut a,x,548.0,170.0,66.0,3+i)
+    }
+    sys_btn(mut a,569.0,548.0,149.0,66.0,"All lights off",6,LIGHTS_INK,0xfffff7ed)
+    bqt.box(mut a,737.0,25.0,357.0,590.0,22.0,0xfffffcf5)
+    for i in 0..2i32 {
+        let on=s.scenes==(i==1)
+        sys_btn(mut a,758.0+i.to_f64()*160.0,48.0,154.0,43.0,if i==0 {"Room"} else {"Automation"},8-i,
+            if on { LIGHTS_INK } else { 0xfff1ece4 },if on { 0xfffff9ec } else { LIGHTS_GREY })
+    }
+    if s.scenes {
+        sys_t(mut a,764.0,135.0,300.0,"My scene",25.0,600.0,LIGHTS_INK)
+        sys_t(mut a,764.0,172.0,298.0,if s.stored { "Four rooms and color saved" } else {"Store this lighting configuration"},16.0,500.0,LIGHTS_GREY)
+        sys_btn(mut a,764.0,198.0,144.0,46.0,if s.stored { "Replace" } else { "Save" },30,LIGHTS_INK,0xfffdf9f2)
+        if s.stored { sys_btn(mut a,921.0,198.0,145.0,46.0,"Recall",31,0xffe7d6bf,LIGHTS_INK) }
+        bqt.line(mut a,764.0,276.0,1066.0,276.0,1.0,0xffd8cebf)
+        sys_t(mut a,764.0,315.0,300.0,"Sleep timer",24.0,600.0,LIGHTS_INK)
+        sys_t(mut a,764.0,352.0,310.0,"All lights off in ${s.timer} min",17.0,500.0,LIGHTS_GREY)
+        sys_slider(mut a,773.0,393.0,286.0,32,1,12,s.timer/5,0xffb85b32,0xffded8cc)
+        sys_btn(mut a,764.0,434.0,302.0,47.0,if s.remaining>0 { "Cancel timer" } else { "Start timer" },33,LIGHTS_INK,0xfffdf9f2)
+        if s.remaining>0 {
+            sys_btn(mut a,764.0,505.0,302.0,48.0,"Advance 5 min",34,0xffe7d6bf,LIGHTS_INK)
+            sys_t(mut a,765.0,581.0,280.0,"${s.remaining} min remaining",16.0,600.0,LIGHTS_GREY)
+        } else { sys_t(mut a,764.0,525.0,301.0,"Time advances in 5 min steps.",16.0,500.0,LIGHTS_GREY) }
+    } else {
+        sys_t(mut a,765.0,136.0,190.0,lights_name(s.picked),26.0,650.0,LIGHTS_INK)
+        sys_btn(mut a,971.0,114.0,96.0,42.0,if n==0 { "Turn on" } else { "Turn off" },9,0xffeee5d7,LIGHTS_INK)
+        bqt.box(mut a,762.0,177.0,306.0,188.0,15.0,0xff2f2925)
+        let hue=lights_tone(p)
+        for j in 0..14i32 {
+            let w=123.0-j.to_f64()*5.4
+            let color=(hue & 0xffffff) | ((n*16/100).to_u32()<<24)
+            bqt.poly(mut a,[889.0,239.0,941.0,239.0,915.0+w,348.0,915.0-w,348.0],0.0,color)
+        }
+        bqt.line(mut a,915.0,178.0,915.0,210.0,2.0,0xffaba096)
+        bqt.poly(mut a,[897.0,207.0,933.0,207.0,959.0,241.0,871.0,241.0],0.0,0xffd7c4a7)
+        bqt.line(mut a,872.0,241.0,958.0,241.0,3.0,if n>0 { hue } else { LIGHTS_GREY })
+        sys_c(mut a,765.0,299.0,300.0,"${n}%",40.0,650.0,0xfffffcf5)
+        sys_tag(mut a,765.0,397.0,200.0,"BRIGHTNESS",LIGHTS_GREY)
+        sys_slider(mut a,773.0,431.0,286.0,1,0,100,n,0xffb85b32,0xffded8cc)
+        sys_tag(mut a,765.0,481.0,309.0,"WHOLE HOME COLOR",LIGHTS_GREY)
+        for i in 0..3i32 {
+            let bg:u32=match i { 0=>0xffffc078,1=>0xfff2dcae,_=>0xffcbe1ed }
+            let x=763.0+i.to_f64()*104.0
+            let title=match i { 0=>"2200 K",1=>"3000 K",_=>"5000 K" }
+            sys_btn(mut a,x,505.0,94.0,50.0,title,20+i,bg,LIGHTS_INK)
+            if i==p.warmth { bqt.box(mut a,x+17.0,561.0,60.0,3.0,1.5,LIGHTS_INK) }
+        }
+        if s.remaining>0 { sys_t(mut a,765.0,589.0,281.0,"Sleep timer    ${s.remaining} min",15.0,600.0,LIGHTS_GREY) }
+    }
+    board(move a,1120.0,644.0,.{})
+}
+
+test "lights room override, scene recall and simulated sleep timer" {
+    let s=LightsState {}
+    lights_update(mut s,4,0)
+    lights_update(mut s,12,0)
+    lights_update(mut s,1,66)
+    lights_update(mut s,30,0)
+    lights_update(mut s,3,0)
+    lights_update(mut s,31,0)
+    assert s.plan.study==66 && s.plan.lounge==18 && s.plan.warmth==0
+    lights_update(mut s,32,1)
+    lights_update(mut s,33,0)
+    lights_update(mut s,34,0)
+    assert s.remaining==0 && s.plan.study+s.plan.lounge+s.plan.kitchen+s.plan.bedroom==0
+}

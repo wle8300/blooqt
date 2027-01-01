@@ -1,0 +1,277 @@
+namespace showcase
+
+// Each bed gets two liters per minute. The model uses a simple linear
+// moisture response for comparing a planned cycle to the tank supply.
+@derive(Copy,std.Json)
+priv struct GreenhouseRecord { day:i32=0,liters:i32=0,one:i32=0,two:i32=0,three:i32=0 }
+
+@derive(std.Json)
+priv struct GreenhouseState {
+    basil: i32 = 6
+    tomatoes: i32 = 12
+    mint: i32 = 4
+    soil_a: i32 = 38
+    soil_b: i32 = 26
+    soil_c: i32 = 54
+    tank: i32 = 72
+    cycles: i32 = 0
+    day:i32=1
+    log:bool=false
+    latest:GreenhouseRecord=GreenhouseRecord {}
+    prior:GreenhouseRecord=GreenhouseRecord {}
+    oldest:GreenhouseRecord=GreenhouseRecord {}
+    total:i32=0
+}
+
+priv const GREENHOUSE_GREEN: u32 = 0xff236147
+priv const GREENHOUSE_INK: u32 = 0xff193c31
+priv const GREENHOUSE_SOFT: u32 = 0xff536d5b
+priv const GREENHOUSE_LIME: u32 = 0xffd1f58a
+
+priv fn greenhouse_use(s: GreenhouseState) -> i32 {
+    (s.basil+s.tomatoes+s.mint)*2
+}
+
+priv fn greenhouse_next(wet:i32,minutes:i32) -> i32 {
+    std.num.clamp(wet+minutes*3,0,100)
+}
+
+priv fn greenhouse_update(mut s: GreenhouseState,id:i32,value:i32) {
+    let m=std.num.clamp(value,0,20)
+    match id {
+        1 => s.basil=m
+        2 => s.tomatoes=m
+        3 => s.mint=m
+        4 => {
+            let used=greenhouse_use(s)
+            if used>0 && used<=s.tank {
+                s.oldest=s.prior
+                s.prior=s.latest
+                s.latest=GreenhouseRecord {day:s.day,liters:used,one:s.basil,two:s.tomatoes,three:s.mint}
+                s.total+=used
+                s.tank-=used
+                s.cycles+=1
+                s.soil_a=greenhouse_next(s.soil_a,s.basil)
+                s.soil_b=greenhouse_next(s.soil_b,s.tomatoes)
+                s.soil_c=greenhouse_next(s.soil_c,s.mint)
+            }
+        }
+        5 => s.tank=100
+        6 => {
+            s.day+=1
+            s.soil_a=std.num.clamp(s.soil_a-16,0,100)
+            s.soil_b=std.num.clamp(s.soil_b-22,0,100)
+            s.soil_c=std.num.clamp(s.soil_c-10,0,100)
+        }
+        7 => {
+            s.basil=std.num.clamp((67-s.soil_a)/3,0,20)
+            s.tomatoes=std.num.clamp((67-s.soil_b)/3,0,20)
+            s.mint=std.num.clamp((67-s.soil_c)/3,0,20)
+        }
+        8 => s.log=!s.log
+        9 => {
+            // Shorten the longest remaining cycle until the planned sequence
+            // will fit the available supply, never increasing a bed's dose.
+            while greenhouse_use(s)>s.tank {
+                if s.tomatoes>=s.mint && s.tomatoes>=s.basil {s.tomatoes-=1}
+                else if s.basil>=s.mint {s.basil-=1} else {s.mint-=1}
+            }
+        }
+        _ => {}
+    }
+}
+
+priv fn greenhouse_action(used: i32, tank: i32) -> str {
+    if used>100 { return "Reduce watering time" }
+    if used>tank { return "Need ${used-tank} L more" }
+    if used==0 { return "Set watering time" }
+    "Run cycle"
+}
+
+priv fn greenhouse_leaf(mut a:bqt.Art,x:f64,y:f64,u:f64,v:f64,width:f64,ink:u32) {
+    let dx=u-x
+    let dy=v-y
+    let h=std.f64.sqrt(dx*dx+dy*dy)
+    if h<0.01 { return }
+    let nx=dy*width/h
+    let ny= -dx*width/h
+    bqt.poly(mut a,[x,y,x+dx*0.31+nx,y+dy*0.31+ny,x+dx*0.65+nx*0.8,y+dy*0.65+ny*0.8,
+        u,v,x+dx*0.65-nx*0.72,y+dy*0.65-ny*0.72,x+dx*0.3-nx*0.58,y+dy*0.3-ny*0.58],0.0,ink)
+    bqt.line(mut a,x,y,x+dx*0.85,y+dy*0.85,1.0,0x8fb9d78e)
+    for i in 0..2i32 {
+        let f=0.21+i.to_f64()*0.23
+        bqt.line(mut a,x+dx*f,y+dy*f,x+dx*(f+0.19)+nx*0.68,y+dy*(f+0.19)+ny*0.68,0.7,0x66c7e994)
+    }
+}
+priv fn greenhouse_plant(mut a:bqt.Art,x:f64,y:f64,i:i32) {
+    let base=if i==0 { 0xffe8edcb } else if i==1 { 0xffffe3c9 } else { 0xffd8ece2 }
+    bqt.box(mut a,x,y,139.0,135.0,16.0,base)
+    let stem=x+68.0
+    let rim=y+86.0
+    bqt.line(mut a,x+41.0,y+121.0,x+98.0,y+121.0,5.0,0x27193221)
+    for j in 0..3i32 {
+        let target=stem+(j.to_f64()-1.0)*(if i==1 {21.0} else {25.0})
+        let high=y+22.0+((j+i)%3).to_f64()*8.0
+        bqt.line(mut a,stem,rim+2.0,target,high,2.4,0xff507436)
+        for k in 0..5i32 {
+            let f=k.to_f64()/5.0
+            let sx=target*(1.0-f)+stem*f
+            let sy=high*(1.0-f)+rim*f
+            let dir=if (k+j)%2==0 {1.0} else {-1.0}
+            let leaf:u32=if k%3==0 {0xff8ca938} else if (k+j)%3==0 {0xff295b36} else {0xff548947}
+            greenhouse_leaf(mut a,sx,sy,sx+dir*(15.0+4.0*k.to_f64()),sy-14.0+2.0*k.to_f64(),
+                if i==0 {10.0} else if i==1 {5.0} else {7.0},leaf)
+        }
+    }
+    if i==1 {
+        for k in 0..4i32 {
+            let u=x+45.0+18.0*k.to_f64()
+            let v=y+50.0+((k*2)%3).to_f64()*11.0
+            bqt.dot(mut a,u,v,10.0,if k==2 {0xfff69740} else {0xffd64c27})
+            bqt.dot(mut a,u-3.0,v-3.0,2.5,0x99ffe8bb)
+            bqt.poly(mut a,[u-6.0,v-8.0,u,v-11.0,u+5.0,v-8.0],2.0,0xff425d28)
+        }
+    }
+    bqt.poly(mut a,[stem-31.0,rim,stem+31.0,rim,stem+23.0,rim+34.0,stem-23.0,rim+34.0],0.0,0xffb16b47)
+    bqt.poly(mut a,[stem-25.0,rim+6.0,stem+8.0,rim+6.0,stem+3.0,rim+34.0,stem-21.0,rim+34.0],0.0,0xffcf8456)
+    bqt.box(mut a,stem-34.0,rim,68.0,9.0,3.0,0xffdb9667)
+}
+
+priv fn greenhouse_card(mut a:bqt.Art,i:i32,wet:i32,minutes:i32) {
+    let x=23.0+i.to_f64()*247.0
+    let future=greenhouse_next(wet,minutes)
+    let title=match i {0=>"Basil",1=>"Tomatoes",_=>"Mint"}
+    bqt.box(mut a,x,98.0,234.0,402.0,18.0,0xfffffef9)
+    sys_tag(mut a,x+18.0,127.0,107.0,"BED 0${i+1}",GREENHOUSE_SOFT)
+    let status=if wet<35 { "Dry" } else if wet>80 { "Wet" } else {"Stable"}
+    let ink:u32=if wet<35 {0xffb85223} else {GREENHOUSE_GREEN}
+    sys_r(mut a,x+123.0,127.0,91.0,status,14.0,650.0,ink)
+    greenhouse_plant(mut a,x+47.0,151.0,i)
+    sys_t(mut a,x+18.0,316.0,200.0,title,24.0,650.0,GREENHOUSE_INK)
+    sys_t(mut a,x+18.0,350.0,203.0,"${wet}% now   →   ${future}%",17.0,600.0,GREENHOUSE_SOFT)
+    bqt.box(mut a,x+18.0,377.0,196.0,11.0,4.0,0xffe6eade)
+    if future>0 { bqt.box(mut a,x+18.0,377.0,1.96*future.to_f64(),11.0,4.0,0xffa5c866) }
+    if wet>0 { bqt.box(mut a,x+18.0,377.0,1.96*wet.to_f64(),11.0,4.0,GREENHOUSE_GREEN) }
+    bqt.line(mut a,x+145.4,373.0,x+145.4,392.0,2.0,GREENHOUSE_INK)
+    sys_t(mut a,x+18.0,423.0,100.0,"${minutes} min",17.0,600.0,GREENHOUSE_INK)
+    sys_r(mut a,x+122.0,423.0,92.0,"${minutes*2} L",17.0,600.0,GREENHOUSE_SOFT)
+    sys_slider(mut a,x+25.0,462.0,183.0,i+1,0,20,minutes,GREENHOUSE_GREEN,0xffdce6d5)
+}
+priv fn greenhouse_history(mut a:bqt.Art,s:GreenhouseState) {
+    bqt.box(mut a,23.0,98.0,728.0,402.0,18.0,0xfffffef9)
+    sys_t(mut a,48.0,140.0,375.0,"Recent watering",23.0,650.0,GREENHOUSE_INK)
+    sys_r(mut a,402.0,140.0,320.0,"${s.cycles} cycles   /   ${s.total} L total",17.0,600.0,GREENHOUSE_GREEN)
+    for j in 0..4i32 {
+        let title=match j {0=>"BASIL",1=>"TOMATOES",2=>"MINT",_=>"USED"}
+        sys_tag(mut a,206.0+j.to_f64()*137.0,197.0,130.0,title,GREENHOUSE_SOFT)
+    }
+    sys_tag(mut a,49.0,197.0,124.0,"DAY",GREENHOUSE_SOFT)
+    for i in 0..3i32 {
+        let r=match i {0=>s.latest,1=>s.prior,_=>s.oldest}
+        let y=240.0+i.to_f64()*72.0
+        bqt.line(mut a,48.0,y-21.0,725.0,y-21.0,1.0,0xffdfe5d9)
+        if r.day>0 {
+            sys_t(mut a,48.0,y+7.0,124.0,"Day ${r.day}",18.0,650.0,GREENHOUSE_INK)
+            let values:[i32;3]=[r.one,r.two,r.three]
+            for j in 0..3i32 {
+                let m=values[j.to_u64()]
+                sys_t(mut a,206.0+j.to_f64()*137.0,y+7.0,114.0,"${m} min",17.0,500.0,GREENHOUSE_INK)
+            }
+            sys_t(mut a,617.0,y+7.0,100.0,"${r.liters} L",18.0,650.0,GREENHOUSE_GREEN)
+        }
+    }
+    if s.cycles==0 { sys_t(mut a,49.0,245.0,645.0,"Run your first cycle to record its water use.",17.0,500.0,GREENHOUSE_SOFT) }
+    sys_t(mut a,48.0,461.0,632.0,"The last three cycles are retained.",15.0,500.0,GREENHOUSE_SOFT)
+}
+priv fn greenhouse_view(s:GreenhouseState) -> bqt.Node<Action> {
+    let a=bqt.art()
+    let used=greenhouse_use(s)
+    let blocked=used>s.tank || used==0
+    bqt.box(mut a,0.0,0.0,1120.0,644.0,0.0,0xffe8eddf)
+    sys_tag(mut a,30.0,26.0,404.0,"NORTH GLASSHOUSE   /   DAY ${s.day}",GREENHOUSE_SOFT)
+    sys_t(mut a,29.0,63.0,431.0,"Irrigation",31.0,650.0,GREENHOUSE_INK)
+    sys_btn(mut a,462.0,30.0,139.0,44.0,if s.log {"‹   Plan"} else {"Cycle log"},8,0xfff9fcf3,GREENHOUSE_INK)
+    sys_btn(mut a,612.0,30.0,139.0,44.0,"Next day   ›",6,0xffd4dfcb,GREENHOUSE_INK)
+    if s.log { greenhouse_history(mut a,s) } else {
+        greenhouse_card(mut a,0,s.soil_a,s.basil)
+        greenhouse_card(mut a,1,s.soil_b,s.tomatoes)
+        greenhouse_card(mut a,2,s.soil_c,s.mint)
+    }
+    let action=greenhouse_action(used,s.tank)
+    if s.log {
+        sys_btn(mut a,23.0,534.0,728.0,66.0,"Return to watering plan",8,GREENHOUSE_GREEN,0xfffffff8)
+    } else {
+        sys_btn(mut a,23.0,534.0,175.0,66.0,"Target 65%",7,0xffd1e2c7,GREENHOUSE_INK)
+        if used>s.tank && s.tank>0 { sys_btn(mut a,211.0,534.0,240.0,66.0,"Fit available water",9,0xfff3dbb5,0xff724a1f) }
+        else { sys_c(mut a,209.0,566.0,246.0,"${used/2} min    /    ${used} L",18.0,600.0,GREENHOUSE_GREEN) }
+        if blocked {
+            bqt.box(mut a,465.0,534.0,286.0,66.0,12.0,0xffeadbcb)
+            sys_c(mut a,465.0,567.0,286.0,action,17.0,600.0,0xff96502b)
+        } else { sys_btn(mut a,465.0,534.0,286.0,66.0,action,4,GREENHOUSE_GREEN,0xfff7ffec) }
+    }
+    bqt.box(mut a,774.0,24.0,323.0,596.0,20.0,GREENHOUSE_INK)
+    sys_tag(mut a,802.0,65.0,260.0,"RESERVOIR   /   100 L",0xffb9d6c4)
+    sys_t(mut a,800.0,121.0,248.0,"${s.tank} L",50.0,650.0,GREENHOUSE_LIME)
+    bqt.box(mut a,801.0,177.0,269.0,165.0,14.0,0xff285247)
+    for j in 0..52i32 {
+        let x=807.0+j.to_f64()*4.95
+        let wave=std.f64.sin(j.to_f64()*0.29)*3.5
+        let h=if s.tank>0 { std.num.clamp(s.tank.to_f64()*1.45+wave,2.0,151.0) } else {0.0}
+        if h>0.0 { bqt.box(mut a,x,335.0-h,5.0,h,0.0,0xff65b99d) }
+    }
+    for i in 0..5i32 {
+        let y=190.0+i.to_f64()*36.0
+        bqt.line(mut a,817.0,y,837.0,y,2.0,0xffdef2d6)
+    }
+    if !blocked {
+        let y=335.0-(s.tank-used).to_f64()*1.45
+        for i in 0..17i32 {
+            let u=850.0+i.to_f64()*12.0
+            bqt.line(mut a,u,y,u+6.0,y,1.8,GREENHOUSE_LIME)
+        }
+    }
+    sys_t(mut a,801.0,383.0,187.0,"Planned draw",17.0,500.0,0xffddede4)
+    sys_r(mut a,974.0,383.0,96.0,"${used} L",19.0,600.0,0xffeefaf4)
+    sys_t(mut a,801.0,425.0,170.0,if used>s.tank {"Shortfall"} else {"After cycle"},17.0,500.0,0xffddede4)
+    sys_r(mut a,974.0,425.0,96.0,if used>s.tank {"${used-s.tank} L"} else {"${s.tank-used} L"},
+        19.0,600.0,if used>s.tank {0xffffbe95} else {GREENHOUSE_LIME})
+    sys_t(mut a,801.0,478.0,269.0,"Sequential beds · 2 L/min",16.0,500.0,0xffcce1d5)
+    if s.tank<100 { sys_btn(mut a,799.0,535.0,272.0,59.0,"Refill tank",5,GREENHOUSE_LIME,GREENHOUSE_INK) }
+    else {sys_c(mut a,799.0,566.0,272.0,"Reservoir full",18.0,600.0,GREENHOUSE_LIME)}
+    board(move a,1120.0,644.0,.{})
+}
+
+test "greenhouse applies a planned cycle atomically when supply is sufficient" {
+    let s=GreenhouseState {}
+    greenhouse_update(mut s,4,0)
+    assert s.cycles==1 && s.tank==28 && s.soil_a==56
+    greenhouse_update(mut s,4,0)
+    assert s.cycles==1 && s.tank==28 && s.soil_a==56
+    greenhouse_update(mut s,5,0)
+    assert s.tank==100
+}
+
+test "greenhouse distinguishes an oversized cycle from a low tank" {
+    let s=GreenhouseState {}
+    for i in 1..=3i32 { greenhouse_update(mut s,i,20) }
+    greenhouse_update(mut s,5,0)
+    assert greenhouse_action(greenhouse_use(s),s.tank)=="Reduce watering time"
+    greenhouse_update(mut s,4,0)
+    assert s.cycles==0 && s.tank==100
+    greenhouse_update(mut s,1,10)
+    assert greenhouse_action(greenhouse_use(s),s.tank)=="Run cycle"
+    greenhouse_update(mut s,4,0)
+    assert s.cycles==1 && s.tank==0
+    assert greenhouse_action(greenhouse_use(s),s.tank)=="Need 100 L more"
+}
+
+test "greenhouse fits the longest doses to remaining water and logs both cycles" {
+    let s=GreenhouseState {}
+    greenhouse_update(mut s,4,0)
+    greenhouse_update(mut s,6,0)
+    greenhouse_update(mut s,7,0)
+    greenhouse_update(mut s,9,0)
+    assert greenhouse_use(s)<=s.tank
+    greenhouse_update(mut s,4,0)
+    assert s.latest.day==2 && s.prior.day==1 && s.total==72-s.tank
+}

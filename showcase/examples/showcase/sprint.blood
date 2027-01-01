@@ -1,0 +1,267 @@
+namespace showcase
+
+// Shared typography and focusable surfaces for the six desk applications.
+priv fn desk_text(mut a: bqt.Art, x: f64, y: f64, w: f64, h: f64, move t: str, size: f64, ink: u32, weight: f64, align: bqt.Align) {
+    bqt.word(mut a,x,y,w,h,t,.{size,ink,weight,align})
+}
+priv fn desk_head(mut a: bqt.Art, x: f64, y: f64, w: f64, h: f64, move t: str, size: f64, ink: u32) {
+    bqt.word(mut a,x,y,w,h,t,.{size,ink,weight: 700.0,tracking: -size*0.028})
+}
+priv fn desk_tag(mut a: bqt.Art, x: f64, y: f64, w: f64, move t: str, ink: u32) {
+    bqt.word(mut a,x,y,w,20.0,t,.{size: 12.0,ink,weight: 700.0,tracking: 1.4})
+}
+priv fn desk_btn(mut a: bqt.Art, x: f64, y: f64, w: f64, h: f64, radius: f64, move t: str, id: i32, bg: u32, ink: u32, size: f64) {
+    if bg != 0 { bqt.box(mut a,x,y,w,h,radius,bg) }
+    desk_text(mut a,x,y,w,h,move t,size,ink,650.0,.Center)
+    if id > 0 { bqt.hotspot(mut a,x,y,w,h,id) }
+}
+priv fn desk_tick(mut a: bqt.Art, x: f64, y: f64, ink: u32) {
+    bqt.poly(mut a,[x-5.0,y,x-1.5,y+3.4,x+5.0,y-4.0],2.4,ink)
+}
+
+@derive(Copy, std.Json)
+priv struct SprintItem {
+    lane: i32 = 0
+    owner: i32 = 0
+    priority: i32 = 1
+    work: i32 = 0
+}
+@derive(std.Json)
+priv struct SprintState {
+    a: SprintItem = SprintItem {owner: 0, priority: 2}
+    b: SprintItem = SprintItem {owner: 1, priority: 0, work: 1}
+    c: SprintItem = SprintItem {owner: 2, lane: 1, priority: 2, work: 3}
+    d: SprintItem = SprintItem {owner: 3, lane: 1, work: 2}
+    e: SprintItem = SprintItem {owner: 1, lane: 2, work: 7}
+    f: SprintItem = SprintItem {owner: 0, lane: 2, work: 7}
+    selected: i32 = 2
+    filter: i32 = 0
+    list: bool = false
+    choosing: bool = false
+}
+priv const SPRINT_INK: u32 = 0xff22273c
+priv const SPRINT_VIOLET: u32 = 0xff6145cf
+priv const SPRINT_SOFT: u32 = 0xff697086
+priv const SPRINT_RULE: u32 = 0xffdfe3ec
+priv const SPRINT_BG: u32 = 0xfff3f5fa
+
+priv fn sprint_get(s: SprintState, i: i32) -> SprintItem {
+    match i { 0 => s.a, 1 => s.b, 2 => s.c, 3 => s.d, 4 => s.e, _ => s.f }
+}
+priv fn sprint_task(i: i32) -> str {
+    match i {
+        0 => "Keyboard focus", 1 => "Launch notes", 2 => "Search states",
+        3 => "Offline mode", 4 => "Sign-up flow", _ => "App icon"
+    }
+}
+priv fn sprint_step(i: i32, j: i32) -> str {
+    match i*3+j {
+        0 => "Check tab order", 1 => "Add focus rings", 2 => "Test keyboard shortcuts",
+        3 => "Collect release highlights", 4 => "Draft the announcement", 5 => "Review final copy",
+        6 => "Map empty results", 7 => "Design loading state", 8 => "Review recovery flow",
+        9 => "Disable the network", 10 => "Queue an edit locally", 11 => "Reconnect and verify sync",
+        12 => "Sketch account setup", 13 => "Build confirmation page", 14 => "Test email verification",
+        15 => "Create icon grid", 16 => "Balance dark mode", _ => "Export all resolutions"
+    }
+}
+priv fn sprint_owner(i: i32) -> str {
+    match i { 0 => "Robin Hale", 1 => "Yara Li", 2 => "Alex Moss", _ => "Jin Park" }
+}
+priv fn sprint_lane(i: i32) -> str {
+    match i { 0 => "To do", 1 => "In progress", _ => "Done" }
+}
+priv fn sprint_steps(item: SprintItem) -> i32 {
+    item.work%2 + (item.work/2)%2 + (item.work/4)%2
+}
+priv fn sprint_visible(item: SprintItem, filter: i32) -> bool {
+    filter == 0 || (filter == 1 && item.priority == 2) || (filter == 2 && item.owner == 2)
+}
+priv fn sprint_update(mut s: SprintState, id: i32, value: i32) {
+    if id >= 1 && id <= 6 { s.selected = id-1; s.choosing = false; return }
+    if id >= 20 && id <= 22 { s.filter = id-20; s.choosing = false; return }
+    if id == 23 { s.list = !s.list; return }
+    if id == 24 { s.choosing = !s.choosing; return }
+    let item = sprint_get(s,s.selected)
+    let prior = item.lane
+    if id >= 7 && id <= 9 { item.lane = id-7 }
+    if id == 10 { item.lane = if prior == 2 { 1 } else { prior+1 } }
+    if item.lane == 2 { item.work = 7 }
+    else if prior == 2 { item.work = 3 }
+    if id >= 11 && id <= 13 {
+        let bit = match id { 11 => 1, 12 => 2, _ => 4 }
+        item.work = if (item.work & bit) == 0 { item.work+bit } else { item.work-bit }
+        if item.lane == 2 { item.lane = 1 }
+        else if item.lane == 0 && item.work > 0 { item.lane = 1 }
+    }
+    if id >= 14 && id <= 16 { item.priority = id-14 }
+    if id >= 25 && id <= 28 { item.owner = id-25; s.choosing = false }
+    match s.selected { 0 => s.a = item, 1 => s.b = item, 2 => s.c = item, 3 => s.d = item, 4 => s.e = item, _ => s.f = item }
+    if !sprint_visible(item,s.filter) { s.filter = 0 }
+}
+
+priv fn sprint_avatar(mut a: bqt.Art,x: f64,y: f64,i: i32) {
+    let color: u32 = match i { 0 => 0xffb1e2d7, 1 => 0xffffd4bf, 2 => 0xffcfc9ff, _ => 0xffffdf94 }
+    let initials = match i { 0 => "RH", 1 => "YL", 2 => "AM", _ => "JP" }
+    bqt.dot(mut a,x,y,15.0,0xffffffff)
+    bqt.dot(mut a,x,y,13.5,color)
+    desk_text(mut a,x-14.0,y-12.0,28.0,24.0,move initials,11.0,SPRINT_INK,750.0,.Center)
+}
+priv fn sprint_priority(mut a: bqt.Art,x: f64,y: f64,n: i32) {
+    let color: u32 = match n { 2 => 0xffd44e36, 1 => 0xff996019, _ => 0xff317292 }
+    for i in 0..3i32 {
+        let h = 5.0+i.to_f64()*4.0
+        bqt.box(mut a,x+5.0*i.to_f64(),y-h,3.5,h,1.2,if i <= n { color } else { SPRINT_RULE })
+    }
+}
+priv fn sprint_card(mut a: bqt.Art,s: SprintState,i: i32,x: f64,y: f64,h: f64) {
+    let item = sprint_get(s,i)
+    let selected = s.selected == i
+    let fill: u32 = if selected { 0xfff9f8ff } else { 0xffffffff }
+    let line = if selected { SPRINT_VIOLET } else { SPRINT_RULE }
+    let n = sprint_steps(item)
+    bqt.box(mut a,x,y+3.0,226.0,h,13.0,0x0a22273c)
+    bqt.box(mut a,x,y,226.0,h,13.0,line)
+    let b = if selected { 2.0 } else { 1.0 }
+    bqt.box(mut a,x+b,y+b,226.0-2.0*b,h-2.0*b,13.0-b,fill)
+    if h >= 108.0 {
+        desk_text(mut a,x+15.0,y+10.0,110.0,22.0,"PL–${114+i}",13.0,SPRINT_SOFT,600.0,.Left)
+        sprint_priority(mut a,x+194.0,y+27.0,item.priority)
+        desk_head(mut a,x+15.0,y+33.0,197.0,30.0,sprint_task(i),18.5,SPRINT_INK)
+        if h >= 150.0 {
+            let label = match i { 0 => "Accessibility", 1 => "Editorial", 3 => "Engineering", _ => "Design" }
+            desk_btn(mut a,x+15.0,y+70.0,104.0,24.0,6.0,move label,0,if i == 1 || i == 3 { 0xffffeadb } else { 0xffe6e2ff },SPRINT_INK,12.5)
+            bqt.box(mut a,x+15.0,y+h-57.0,196.0,1.0,0.0,SPRINT_RULE)
+        }
+        sprint_avatar(mut a,x+28.0,y+h-29.0,item.owner)
+        desk_text(mut a,x+50.0,y+h-41.0,99.0,24.0,sprint_owner(item.owner),14.0,SPRINT_SOFT,550.0,.Left)
+        bqt.dot(mut a,x+167.0,y+h-29.0,8.0,if n == 3 { 0xff12866a } else { 0xffe6e3ff })
+        desk_tick(mut a,x+167.0,y+h-29.0,if n == 3 { 0xffffffff } else { SPRINT_VIOLET })
+        desk_text(mut a,x+179.0,y+h-41.0,38.0,24.0,"${n}/3",13.0,SPRINT_SOFT,650.0,.Left)
+    } else {
+        desk_head(mut a,x+14.0,y,166.0,h,sprint_task(i),16.0,SPRINT_INK)
+        sprint_avatar(mut a,x+198.0,y+h/2.0,item.owner)
+    }
+    bqt.hotspot(mut a,x,y,226.0,h,i+1)
+}
+priv fn sprint_view(s: SprintState) -> bqt.Node<Action> {
+    let a = bqt.art()
+    bqt.box(mut a,0.0,0.0,1120.0,644.0,0.0,SPRINT_BG)
+    bqt.box(mut a,0.0,0.0,1120.0,76.0,0.0,0xffffffff)
+    bqt.box(mut a,0.0,75.0,1120.0,1.0,0.0,SPRINT_RULE)
+    bqt.box(mut a,25.0,17.0,42.0,42.0,12.0,SPRINT_VIOLET)
+    bqt.poly(mut a,[33.0,37.0,59.0,27.0,50.0,51.0],0.0,0xffffffff)
+    bqt.line(mut a,42.0,44.0,59.0,27.0,2.5,0xffc1b4fa)
+    desk_head(mut a,80.0,12.0,180.0,52.0,"Paperplane",22.0,SPRINT_INK)
+    desk_text(mut a,226.0,14.0,230.0,48.0,"Workspace   /   Sprint 08",16.0,SPRINT_SOFT,550.0,.Left)
+    for i in 0..4i32 { sprint_avatar(mut a,620.0+24.0*i.to_f64(),38.0,i) }
+    desk_btn(mut a,763.0,18.0,129.0,40.0,9.0,if s.list { "Board view" } else { "List view" },23,SPRINT_BG,SPRINT_INK,15.0)
+    let done: i32 = 0
+    for i in 0..6i32 { if sprint_get(s,i).lane == 2 { done += 1 } }
+    desk_text(mut a,918.0,11.0,174.0,25.0,"${done} of 6 completed",14.0,SPRINT_INK,600.0,.Left)
+    bqt.box(mut a,918.0,45.0,174.0,6.0,3.0,SPRINT_RULE)
+    if done > 0 { bqt.box(mut a,918.0,45.0,29.0*done.to_f64(),6.0,3.0,SPRINT_VIOLET) }
+    desk_head(mut a,26.0,96.0,362.0,48.0,"Launch checklist",31.0,SPRINT_INK)
+    for f in 0..3i32 {
+        let label = match f { 0 => "All work", 1 => "High priority", _ => "Alex’s tasks" }
+        desk_btn(mut a,398.0+115.0*f.to_f64(),102.0,111.0,36.0,9.0,move label,20+f,
+                 if s.filter == f { 0xffe6e1ff } else { 0 },if s.filter == f { SPRINT_VIOLET } else { SPRINT_SOFT },14.0)
+    }
+    let row: i32 = 0
+    for lane in 0..3i32 {
+        let x = 26.0+242.0*lane.to_f64()
+        let n: i32 = 0
+        let tone: u32 = match lane { 0 => 0xff808aa6, 1 => 0xffe69438, _ => 0xff139474 }
+        for i in 0..6i32 {
+            let t = sprint_get(s,i)
+            if t.lane == lane && sprint_visible(t,s.filter) { n += 1 }
+        }
+        if !s.list {
+            bqt.dot(mut a,x+8.0,178.0,6.0,tone)
+            desk_text(mut a,x+24.0,158.0,157.0,40.0,sprint_lane(lane),17.0,SPRINT_INK,650.0,.Left)
+            desk_btn(mut a,x+189.0,163.0,36.0,30.0,8.0,"${n}",0,0xffe4e8f1,SPRINT_SOFT,14.0)
+            if n == 0 { desk_text(mut a,x,208.0,226.0,60.0,"No matching tasks",14.0,SPRINT_SOFT,500.0,.Center) }
+        }
+        let h = match n { 3 => 127.0, 4 => 93.0, 5 => 73.0, 6 => 58.0, _ => 174.0 }
+        let j: i32 = 0
+        for i in 0..6i32 {
+            let t = sprint_get(s,i)
+            if t.lane != lane || !sprint_visible(t,s.filter) { continue }
+            if s.list {
+                let y = 166.0+73.0*row.to_f64()
+                bqt.box(mut a,26.0,y,710.0,66.0,12.0,if i == s.selected { 0xffe7e2ff } else { 0xffffffff })
+                sprint_priority(mut a,45.0,y+39.0,t.priority)
+                desk_text(mut a,76.0,y,91.0,66.0,"PL–${114+i}",14.0,SPRINT_SOFT,600.0,.Left)
+                desk_head(mut a,170.0,y,230.0,66.0,sprint_task(i),18.0,SPRINT_INK)
+                sprint_avatar(mut a,420.0,y+33.0,t.owner)
+                desk_text(mut a,441.0,y,115.0,66.0,sprint_owner(t.owner),15.0,SPRINT_INK,500.0,.Left)
+                bqt.dot(mut a,593.0,y+33.0,5.0,tone)
+                desk_text(mut a,608.0,y,116.0,66.0,sprint_lane(lane),15.0,SPRINT_INK,550.0,.Left)
+                bqt.hotspot(mut a,26.0,y,710.0,66.0,i+1)
+                row += 1
+            } else {
+                sprint_card(mut a,s,i,x,207.0+j.to_f64()*(h+12.0),h)
+                j += 1
+            }
+        }
+    }
+    if s.list && row == 0 { desk_text(mut a,26.0,202.0,710.0,50.0,"No tasks match this filter",18.0,SPRINT_SOFT,500.0,.Center) }
+
+    let t = sprint_get(s,s.selected)
+    bqt.box(mut a,760.0,76.0,360.0,568.0,0.0,0xffffffff)
+    bqt.box(mut a,760.0,76.0,1.0,568.0,0.0,SPRINT_RULE)
+    desk_tag(mut a,784.0,98.0,305.0,"TASK   /   PL–${114+s.selected}",SPRINT_VIOLET)
+    desk_head(mut a,784.0,122.0,308.0,42.0,sprint_task(s.selected),26.0,SPRINT_INK)
+    for j in 0..3i32 {
+        let on = j == t.lane
+        desk_btn(mut a,784.0+j.to_f64()*105.0,177.0,101.0,38.0,8.0,sprint_lane(j),7+j,if on { SPRINT_VIOLET } else { SPRINT_BG },if on { 0xffffffff } else { SPRINT_SOFT },13.5)
+    }
+    desk_tag(mut a,784.0,234.0,304.0,"ASSIGNEE",SPRINT_SOFT)
+    if s.choosing {
+        for j in 0..4i32 {
+            let y = 265.0+55.0*j.to_f64()
+            bqt.box(mut a,784.0,y,312.0,48.0,9.0,if j == t.owner { 0xffeeebff } else { SPRINT_BG })
+            sprint_avatar(mut a,808.0,y+24.0,j)
+            desk_text(mut a,834.0,y,192.0,48.0,sprint_owner(j),16.0,SPRINT_INK,600.0,.Left)
+            if j == t.owner { desk_tick(mut a,1074.0,y+24.0,SPRINT_VIOLET) }
+            bqt.hotspot(mut a,784.0,y,312.0,48.0,25+j)
+        }
+        desk_btn(mut a,784.0,551.0,312.0,53.0,12.0,"Cancel",24,SPRINT_BG,SPRINT_INK,17.0)
+    } else {
+        sprint_avatar(mut a,798.0,276.0,t.owner)
+        desk_text(mut a,821.0,256.0,160.0,40.0,sprint_owner(t.owner),16.0,SPRINT_INK,600.0,.Left)
+        desk_btn(mut a,1004.0,258.0,92.0,36.0,9.0,"Change",24,SPRINT_BG,SPRINT_VIOLET,14.0)
+        desk_tag(mut a,784.0,313.0,270.0,"PRIORITY",SPRINT_SOFT)
+        for j in 0..3i32 {
+            let label = match j { 0 => "Low", 1 => "Normal", _ => "High" }
+            desk_btn(mut a,784.0+j.to_f64()*105.0,342.0,101.0,37.0,8.0,move label,14+j,if j == t.priority { 0xffe9e4ff } else { SPRINT_BG },if j == t.priority { SPRINT_VIOLET } else { SPRINT_SOFT },14.0)
+        }
+        let n = sprint_steps(t)
+        desk_tag(mut a,784.0,398.0,312.0,"CHECKLIST   ${n} / 3",SPRINT_SOFT)
+        for j in 0..3i32 {
+            let y = 424.0+j.to_f64()*37.0
+            let bit = match j { 0 => 1, 1 => 2, _ => 4 }
+            let checked = (t.work & bit) != 0
+            bqt.box(mut a,785.0,y+8.0,19.0,19.0,6.0,if checked { SPRINT_VIOLET } else { SPRINT_RULE })
+            if checked { desk_tick(mut a,794.5,y+17.5,0xffffffff) }
+            desk_text(mut a,815.0,y,280.0,35.0,sprint_step(s.selected,j),15.0,if checked { SPRINT_SOFT } else { SPRINT_INK },500.0,.Left)
+            bqt.hotspot(mut a,784.0,y,312.0,35.0,11+j)
+        }
+        let next = match t.lane { 0 => "Start task", 1 => "Mark complete", _ => "Reopen task" }
+        desk_btn(mut a,784.0,551.0,312.0,53.0,12.0,move next,10,SPRINT_VIOLET,0xffffffff,17.0)
+    }
+    board(move a,1120.0,644.0,.{})
+}
+
+test "Sprint inspector updates completion, assignment and filters independently" {
+    let s = SprintState {}
+    sprint_update(mut s,10,0)
+    assert s.c.lane == 2 && sprint_steps(s.c) == 3
+    sprint_update(mut s,13,0)
+    assert s.c.lane == 1 && sprint_steps(s.c) == 2
+    sprint_update(mut s,22,0)
+    sprint_update(mut s,24,0)
+    sprint_update(mut s,26,0)
+    assert s.c.owner == 1 && s.filter == 0 && !s.choosing && s.a.owner == 0
+    sprint_update(mut s,14,0)
+    assert s.c.priority == 0
+}

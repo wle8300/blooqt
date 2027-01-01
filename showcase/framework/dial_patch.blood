@@ -1,0 +1,85 @@
+namespace bqt
+
+pub struct DialDelta { index: i32, op: Op }
+
+@derive(Copy)
+priv struct DialRun {
+    first: i32
+    cx: f64
+    cy: f64
+    radius: f64
+    ticks: i32
+    accent: u32
+    t: f64
+}
+
+priv fn dial_point(cx: f64, cy: f64, radius: f64, t: f64) -> (f64,f64) {
+    let (sn,cs) = std.f64.sin_cos((0.8 + t*1.4)*std.f64.PI)
+    (cx + cs*radius, cy + sn*radius)
+}
+
+priv fn pointer_op(x: f64, y: f64, radius: f64, accent: u32, i: i32) -> Op {
+    match i {
+        0 => circle_op(x,y,radius*0.106,(accent & 0x00ffffff) | 0x29000000)
+        1 => circle_op(x,y,radius*0.065,accent)
+        _ => circle_op(x,y,radius*0.038,0xffffffff)
+    }
+}
+
+// Compare fractions in the same direction as draw_marks, including exact
+// boundaries where multiplying t by ticks would round to the wrong side.
+priv fn last_lit(ticks: i32, t: f64) -> i32 {
+    let lo: i32 = -1
+    let hi = ticks+1
+    while hi-lo > 1 {
+        let i = (hi+lo)/2
+        if i.to_f64()/ticks.to_f64() <= t { lo = i } else { hi = i }
+    }
+    lo
+}
+
+priv fn dial_changes(cache: Faces, run: DialRun, t: f64) -> Option<Vec<DialDelta>> {
+    let changes: Vec<DialDelta> = []
+    if t == run.t { return .Some(move changes) }
+    let old = last_lit(run.ticks,run.t)
+    let lit = last_lit(run.ticks,t)
+    let from = if old < lit { old } else { lit }
+    let to = if old < lit { lit } else { old }
+    changes.reserve((to-from+4).to_u64())
+    changes.push(DialDelta {index: run.first, op: arc_op(run.cx,run.cy,run.radius,252.0*t,run.accent)})
+    if old != lit && run.accent != 0xff576570 {
+        // A face can be evicted by a later sibling. Read only its geometry,
+        // since another dial may share this face with a different level.
+        for face in cache.entries {
+            if face.cx != run.cx || face.cy != run.cy || face.radius != run.radius ||
+               face.ticks != run.ticks || face.accent != run.accent { continue }
+            for i in (from+1)..=to {
+                let op = face.marks[i.to_u64()].clone()
+                op.ink = if lit > old { run.accent } else { 0xff576570 }
+                changes.push(DialDelta {index: run.first+1+i, op: move op})
+            }
+            break
+        } else { return .None }
+    }
+    let (px,py) = dial_point(run.cx,run.cy,run.radius,t)
+    for i in 0..3i32 {
+        changes.push(DialDelta {index: run.first+run.ticks+2+i, op: pointer_op(px,py,run.radius,run.accent,i)})
+    }
+    .Some(move changes)
+}
+
+/// Advance one animated dial in an otherwise unchanged view after set_time.
+/// Replace the returned zero-based records in the preceding frame. None asks
+/// for full rendering, including when the foreground arc appears or vanishes.
+pub fn dial_patch<M: Copy + std.Storable>(mut ui: Input<M>) -> Option<Vec<DialDelta>> {
+    let .Dial {run} = ui.timeline.patch else { return .None }
+    let key = ui.timeline.running
+    if key <= 0 || ui.timeline.conflicts != 0 { return .None }
+    let .Some(track) = ui.timeline.current.lookup(key) else { return .None }
+    let t = sample(track,ui.timeline.ms)
+    if !(t > 0.0) { return .None }
+    let .Some(changes) = dial_changes(ui.faces,run,t) else { return .None }
+    run.t = t
+    finish_patch(mut ui,track,.Dial {run},changes.len())
+    .Some(move changes)
+}

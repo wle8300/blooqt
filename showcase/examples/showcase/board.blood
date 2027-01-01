@@ -1,0 +1,7 @@
+namespace showcase
+
+priv fn board(move a:bqt.Art,width:f64,height:f64,layout:bqt.Layout) -> bqt.Node<Action> {
+    let actions: Vec<Action> = []
+    for id in bqt.regions(a) { actions.push(act(id)) }
+    bqt.interactive<Action>(move a,width,height,move actions,layout)
+}

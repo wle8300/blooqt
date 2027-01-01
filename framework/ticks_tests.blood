@@ -1,0 +1,42 @@
+namespace bqt
+
+priv fn check_marks(mut cache: Faces, cx: f64, cy: f64, radius: f64,
+                    ticks: i32, accent: u32, t: f64) {
+    let raw = Graphics {ops: [], text: ""}
+    let hot = Graphics {ops: [], text: ""}
+    let _ = draw_marks(mut raw,cx,cy,radius,ticks,accent,t)
+    paint_marks(mut hot,mut cache,cx,cy,radius,ticks,accent,t)
+    assert raw.ops.len() == hot.ops.len() && hot.ops.len() == ticks.to_u64()+1
+    for i in 0..raw.ops.len() {
+        let a = raw.ops[i]
+        let b = hot.ops[i]
+        assert a.kind == b.kind && a.ink == b.ink && a.a == b.a
+        assert a.x == b.x && a.y == b.y && a.w == b.w && a.h == b.h
+        assert b.ink == (if i.to_f64()/ticks.to_f64() <= t { accent } else { 0xff576570 })
+    }
+}
+
+test "dial mark replay agrees with freshly drawn ticks in both directions at exact boundaries" {
+    let cache = Faces {entries: []}
+    for i in 0..=112 {
+        let t = i.to_f64()/112.0
+        check_marks(mut cache,270.5,296.3,162.9,56,0xff79e1ff,t)
+        check_marks(mut cache,730.5,296.3,162.9,56,0xffffb183,1.0-t)
+    }
+    assert cache.entries.len() == 2
+    check_marks(mut cache,270.5,296.3,162.9,56,0xff79e1ff,0.0)
+    check_marks(mut cache,730.5,296.3,162.9,56,0xffffb183,1.0)
+}
+
+test "dial mark cache includes geometry, count and accent and stays bounded during resize" {
+    let cache = Faces {entries: []}
+    check_marks(mut cache,10.0,10.0,8.0,4,0xffaaaaaa,1.0)
+    check_marks(mut cache,10.0,10.0,8.0,4,0xffabcdef,1.0)
+    check_marks(mut cache,10.0,10.0,8.0,144,0xffabcdef,0.5)
+    check_marks(mut cache,10.0,10.0,9.0,144,0xffabcdef,0.5)
+    check_marks(mut cache,10.0,11.0,9.0,144,0xffabcdef,0.5)
+    for i in 0..15 {
+        check_marks(mut cache,i.to_f64(),11.0,9.0,144,0xffabcdef,0.25)
+        assert cache.entries.len() == 4
+    }
+}

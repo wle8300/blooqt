@@ -1,0 +1,60 @@
+namespace bqt
+
+@derive(Copy)
+pub enum Icon { Wind, Fan }
+
+// The two columns of the transform are (u, v) and (-v, u).
+@derive(Copy)
+priv struct IconFrame { x: f64, y: f64, u: f64, v: f64 }
+
+priv fn IconFrame.project(f: IconFrame, p: (f64, f64)) -> (f64, f64) {
+    (f.x + f.u * p.0 - f.v * p.1, f.y + f.v * p.0 + f.u * p.1)
+}
+
+priv fn icon_curve(mut g: Graphics, f: IconFrame, start: Option<(f64, f64)>,
+                   first: (f64, f64), second: (f64, f64), end: (f64, f64)) {
+    let (w, h) = f.project(first)
+    let (a, b) = f.project(second)
+    let (c, d) = f.project(end)
+    if start is .Some(point) {
+        let (x, y) = f.project(point)
+        g.ops.push(Op { kind: 7, x, y, w, h, a, b, c, d })
+    } else {
+        g.ops.push(Op { kind: 8, w, h, a, b, c, d })
+    }
+}
+
+priv fn wind_stroke(mut g: Graphics, f: IconFrame, ink: u32,
+                    left: f64, turn: f64, y: f64, reach: f64,
+                    control: (f64, f64), tip: (f64, f64)) {
+    // A collinear first cubic draws the straight part of the stroke.
+    icon_curve(mut g, f, .Some((left, y)), (left, y), (turn, y), (turn, y))
+    icon_curve(mut g, f, .None, (reach, y), control, tip)
+    g.ops.push(Op { kind: 9, ink, a: 2.7 * f.u })
+}
+
+priv fn paint_icon(mut g: Graphics, box: Rect, icon: Icon, ink: u32) {
+    let scale = std.f64.min(box.w, box.h) / 40.0
+    if scale <= 0.0 { return }
+    let cx = box.x + box.w * 0.5
+    let cy = box.y + box.h * 0.5
+    match icon {
+        .Wind => {
+            let f = IconFrame { x: cx - 20.0 * scale, y: cy - 20.0 * scale, u: scale, v: 0.0 }
+            wind_stroke(mut g, f, ink, 3.0, 20.0, 14.0, 29.0, (26.0, 2.0), (19.0, 6.0))
+            wind_stroke(mut g, f, ink, 8.0, 32.0, 21.0, 40.0, (38.0, 10.0), (32.0, 13.0))
+            wind_stroke(mut g, f, ink, 3.0, 22.0, 28.0, 29.0, (28.0, 38.0), (21.0, 35.0))
+        }
+        .Fan => {
+            for i in 0..5 {
+                let (s, c) = std.f64.sin_cos(i.to_f64() * 2.0 * std.f64.PI / 5.0)
+                let f = IconFrame { x: cx, y: cy, u: scale * c, v: scale * s }
+                icon_curve(mut g, f, .Some((-2.0, -5.0)), (-9.0, -13.0), (-2.0, -20.0), (6.0, -18.0))
+                icon_curve(mut g, f, .None, (12.0, -16.0), (4.0, -13.0), (2.0, -5.0))
+                g.ops.push(Op { kind: 9, ink })
+            }
+            let r = 3.4 * scale
+            g.ops.push(Op { kind: 2, ink, x: cx - r, y: cy - r, w: 2.0 * r, h: 2.0 * r })
+        }
+    }
+}

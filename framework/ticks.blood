@@ -1,0 +1,65 @@
+namespace bqt
+
+// The marks on a dial keep the same endpoints throughout a transition.
+// Keep up to four recent faces per window. Each contains at most 145 strokes.
+priv struct DialFace {
+    cx: f64
+    cy: f64
+    radius: f64
+    ticks: i32
+    accent: u32
+    lit: i32
+    marks: Vec<Op>
+}
+
+priv struct Faces { entries: Vec<DialFace>, next: u64 = 0 }
+
+priv fn draw_marks(mut g: Graphics, cx: f64, cy: f64, radius: f64,
+                   ticks: i32, accent: u32, t: f64) -> i32 {
+    let lit: i32 = -1
+    for i in 0..=ticks {
+        let p = i.to_f64() / ticks.to_f64()
+        let (sn, cs) = std.f64.sin_cos((0.8 + p*1.4)*std.f64.PI)
+        let major = i % 4 == 0
+        let inner = radius * (if major { 0.824 } else { 0.87 })
+        if p <= t { lit = i }
+        stroke(mut g, cx+cs*inner, cy+sn*inner, cx+cs*radius*0.92, cy+sn*radius*0.92,
+               if major { 1.7 } else { 1.0 }, if p <= t { accent } else { 0xff576570 })
+    }
+    lit
+}
+
+priv fn replay_marks(mut g: Graphics, mut face: DialFace, t: f64) {
+    // Compare fractions just as on first draw. Multiplying t by ticks and
+    // rounding instead would misclassify some exact half-degree boundaries.
+    let count = face.ticks.to_f64()
+    while face.lit >= 0 && !(face.lit.to_f64()/count <= t) {
+        face.marks[face.lit.to_u64()].ink = 0xff576570
+        face.lit -= 1
+    }
+    while face.lit < face.ticks && (face.lit+1).to_f64()/count <= t {
+        face.lit += 1
+        face.marks[face.lit.to_u64()].ink = face.accent
+    }
+    g.ops.append_cloned(face.marks)
+}
+
+priv fn paint_marks(mut g: Graphics, mut cache: Faces, cx: f64, cy: f64, radius: f64,
+                    ticks: i32, accent: u32, t: f64) {
+    for i in 0..cache.entries.len() {
+        let face = cache.entries[i]
+        if face.cx == cx && face.cy == cy && face.radius == radius &&
+           face.ticks == ticks && face.accent == accent {
+            replay_marks(mut g,mut cache.entries[i],t)
+            return
+        }
+    }
+    let start = g.ops.len()
+    let lit = draw_marks(mut g,cx,cy,radius,ticks,accent,t)
+    let face = DialFace {cx,cy,radius,ticks,accent,lit,marks: g.ops.slice(start,g.ops.len())}
+    if cache.entries.len() < 4 { cache.entries.push(move face) }
+    else {
+        cache.entries[cache.next] = move face
+        cache.next = (cache.next+1)%4
+    }
+}

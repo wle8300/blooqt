@@ -1,0 +1,85 @@
+namespace bqt
+
+test "nested layout scales padding, gaps, fixed slots and weighted text" {
+    let ui = input<i32>()
+    let root = column<i32>([
+        space<i32>(basis: 20.0, background: 0xff112233),
+        row<i32>([
+            text<i32>("°", .{size: 12.0, ink: 0xffabcdef}, weight: 1.0),
+            text<i32>("C", .{}, weight: 3.0),
+        ], inset_x: 5.0, inset_y: 4.0, gap: 10.0),
+    ], inset_x: 10.0, inset_y: 5.0, gap: 5.0)
+    let f = render(mut ui, move root, .{title: "", width: 200, height: 100}, 400.0, 200.0)
+    assert f.ops.len() == 3 && f.text == "°C"
+    assert f.ops[0].ink == 0xff112233 && f.ops[0].x == 20.0 && f.ops[0].y == 10.0
+    assert f.ops[0].w == 360.0 && f.ops[0].h == 40.0
+    assert f.ops[1].ink == 0xffabcdef && f.ops[1].a == 24.0
+    assert f.ops[1].x == 30.0 && f.ops[1].y == 68.0 && f.ops[1].h == 114.0
+    assert f.ops[1].w == 80.0 && f.ops[2].x == 130.0 && f.ops[2].w == 240.0
+    assert f.ops[1].length == 2 && f.ops[2].offset == 2 && f.ops[2].length == 1
+}
+
+test "oversubscribed fixed slots shrink proportionally and leave no weighted overflow" {
+    let ui = input<i32>()
+    let root = row<i32>([
+        space<i32>(basis: 80.0, background: 0xff000001),
+        space<i32>(background: 0xff000002),
+        space<i32>(basis: 120.0, background: 0xff000003),
+    ], .{})
+    let f = render(mut ui, move root, .{title: "", width: 100, height: 80}, 100.0, 80.0)
+    assert f.ops.len() == 2 && f.ops[0].w == 40.0
+    assert f.ops[1].x == 40.0 && f.ops[1].w == 60.0 && f.ops[1].ink == 0xff000003
+}
+
+priv fn sent(response: Response<i32>, action: i32, value: i32) -> bool {
+    if response.event is .Some(e) { e.action == action && e.value == value } else { false }
+}
+
+test "toggles sharing an action still require release on the pressed control" {
+    let ui = input<i32>()
+    let root = row<i32>([
+        toggle<i32>("A", false, 7, 0xff123456, .{}),
+        toggle<i32>("B", true, 7, 0xff123456, .{}),
+    ], .{})
+    let _ = render(mut ui, move root, .{title: ""}, 400.0, 80.0)
+    assert route(mut ui, 1, 199.0, 40.0).event.is_none()
+    assert route(mut ui, 3, 200.0, 40.0).event.is_none()
+    let _ = route(mut ui, 1, 200.0, 40.0)
+    let _ = route(mut ui, 4, 0.0, 0.0)
+    assert route(mut ui, 3, 200.0, 40.0).event.is_none()
+    let _ = route(mut ui, 1, 200.0, 40.0)
+    assert sent(route(mut ui, 3, 200.0, 40.0), 7, 0)
+    assert route(mut ui, 3, 200.0, 40.0).event.is_none()
+}
+
+test "keyboard skips disabled steps and a held key stops repeating at its limit" {
+    let ui = input<i32>()
+    let window = Window {title: "", width: 400, height: 80}
+    let low = steps<i32>(.{value: 0, high: 2}, 9, 0xff112233, .{})
+    let _ = render(mut ui, move low, window, 400.0, 80.0)
+    assert route(mut ui, 7, 0.0, 0.0).status == 1
+    assert sent(route(mut ui, 9, 0.0, 0.0), 9, 1)
+    assert route(mut ui, 1, 28.0, 40.0).status != 2
+    assert route(mut ui, 3, 28.0, 40.0).event.is_none()
+    assert route(mut ui, 1, 372.0, 40.0).status == 2
+    assert sent(route(mut ui, 5, 372.0, 40.0), 9, 1)
+    let high = steps<i32>(.{value: 2, high: 2}, 9, 0xff112233, .{})
+    let _ = render(mut ui, move high, window, 400.0, 80.0)
+    assert route(mut ui, 5, 372.0, 40.0).event.is_none()
+    assert route(mut ui, 3, 372.0, 40.0).event.is_none()
+    let _ = route(mut ui, 8, 0.0, 0.0)
+    assert sent(route(mut ui, 9, 0.0, 0.0), 9, 2)
+}
+
+test "dial ignores its center and lower gap but tracks a captured drag beyond the ring" {
+    let ui = input<i32>()
+    let root = dial<i32>(label: "Gain", number: "10", unit: "",
+                         range: .{low: 10, value: 10, high: 20}, action: 3, accent: 0xffabcdef)
+    let _ = render(mut ui, move root, .{title: ""}, 400.0, 400.0)
+    assert route(mut ui, 1, 200.0, 195.0).event.is_none()
+    assert route(mut ui, 1, 200.0, 390.0).event.is_none()
+    assert sent(route(mut ui, 1, 200.0, 20.0), 3, 15)
+    assert sent(route(mut ui, 2, 510.0, 195.0), 3, 19)
+    assert route(mut ui, 3, 510.0, 195.0).event.is_none()
+    assert route(mut ui, 2, 200.0, 20.0).event.is_none()
+}

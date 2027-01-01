@@ -1,0 +1,111 @@
+namespace bqt
+
+// A value-based vector illustration, transformed once during layout. Drawing
+// commands use the same renderer and UTF-8 arena as the standard controls.
+@derive(Copy)
+priv struct ArtRegion { r: Rect, id: i32, range: Range, slide: bool, sweep:bool=false }
+pub struct Art { priv g: Graphics, priv zones: Vec<ArtRegion> }
+
+pub fn art() -> Art { Art {g: Graphics {ops: [], text: ""}, zones: []} }
+pub fn box(mut a: Art,x:f64,y:f64,w:f64,h:f64,radius:f64,ink:u32) {
+    fill(mut a.g,rect(x,y,w,h),ink,radius)
+}
+pub fn dot(mut a: Art,x:f64,y:f64,radius:f64,ink:u32) {
+    if radius>0.0 { circle(mut a.g,x,y,radius,ink) }
+}
+pub fn line(mut a: Art,x:f64,y:f64,u:f64,v:f64,width:f64,ink:u32) {
+    stroke(mut a.g,x,y,u,v,width,ink)
+}
+pub fn glow(mut a: Art,x:f64,y:f64,radius:f64,ink:u32) {
+    if radius>0.0 { a.g.ops.push(Op {kind:6,ink,x:x-radius,y:y-radius,w:2.0*radius,h:2.0*radius}) }
+}
+pub fn word(mut a:Art,x:f64,y:f64,w:f64,h:f64,text:str,font:Font) {
+    label(mut a.g,rect(x,y,w,h),text,font,1.0)
+}
+pub fn poly(mut a:Art,move pts:Vec<f64>,width:f64,ink:u32) {
+    let n=pts.len()/2
+    if n<2 { return }
+    for i in 1..n {
+        let x=pts[2*i-2]
+        let y=pts[2*i-1]
+        let u=pts[2*i]
+        let v=pts[2*i+1]
+        a.g.ops.push(Op {kind: if i==1 {7} else {8}, x,y,w:x,h:y,a:u,b:v,c:u,d:v})
+    }
+    a.g.ops.push(Op {kind:9,ink,a:width})
+}
+
+pub fn hotspot(mut a:Art,x:f64,y:f64,w:f64,h:f64,id:i32) {
+    a.zones.push(ArtRegion {r:rect(x,y,w,h),id,range:Range {value:0,high:1},slide:false})
+}
+/// Action value 1 begins a stroke. Value 2 extends it to a new cell.
+pub fn brush(mut a:Art,x:f64,y:f64,w:f64,h:f64,id:i32) {
+    a.zones.push(ArtRegion {r:rect(x,y,w,h),id,range:Range {value:0,high:1},slide:false,sweep:true})
+}
+pub fn drag(mut a:Art,x:f64,y:f64,w:f64,h:f64,id:i32,low:i32,high:i32,value:i32) {
+    if high>low { a.zones.push(ArtRegion {r:rect(x,y,w,h),id,range:Range {value,low,high},slide:true}) }
+}
+pub fn regions(a:Art) -> Vec<i32> {
+    let ids: Vec<i32> = []
+    for item in a.zones { ids.push(item.id) }
+    ids
+}
+pub fn interactive<M:Copy>(move a:Art,width:f64,height:f64,move actions:Vec<M>,layout:Layout) -> Node<M> {
+    leaf<M>(.Artboard {a,width,height,actions},layout)
+}
+pub fn board<M:Copy>(move a:Art,width:f64,height:f64,layout:Layout) -> Node<M> {
+    interactive<M>(move a,width,height,[],layout)
+}
+
+priv fn draw_art<M:Copy>(mut g:Graphics,mut ui:Input<M>,r:Rect,art:Art,width:f64,height:f64,actions:Vec<M>) {
+    if width<=0.0 || height<=0.0 { return }
+    let s=std.f64.min(r.w/width,r.h/height)
+    let dx=r.x+(r.w-width*s)/2.0
+    let dy=r.y+(r.h-height*s)/2.0
+    let offset=g.text.len().to_i32()
+    g.text.push(art.g.text)
+    for cmd in art.g.ops {
+        let op=cmd.clone()
+        op.x=dx+cmd.x*s
+        op.y=dy+cmd.y*s
+        op.w=cmd.w*s
+        op.h=cmd.h*s
+        op.a=cmd.a*s
+        if cmd.kind==3 { op.w+=dx; op.h+=dy }
+        if cmd.kind==5 { op.offset+=offset; op.c*=s }
+        if cmd.kind==7 || cmd.kind==8 {
+            op.w+=dx
+            op.h+=dy
+            op.a+=dx
+            op.b=dy+cmd.b*s
+            op.c=dx+cmd.c*s
+            op.d=dy+cmd.d*s
+        }
+        g.ops.push(move op)
+    }
+    if actions.len()!=art.zones.len() { return }
+    for i in 0..actions.len() {
+        let z=art.zones[i]
+        let cell=rect(dx+z.r.x*s,dy+z.r.y*s,z.r.w*s,z.r.h*s)
+        let light=register(mut ui,Hit {box:cell,action:actions[i],range:z.range,
+            mode: if z.sweep { .Brush } else if z.slide { .Slide } else { .Activate },target:1,enabled:true})
+        if light is .Hover | .Pressed | .Focus {
+            let color:u32=if light is .Pressed {0x29000000} else {0x11ffffff}
+            fill(mut g,cell,color,7.0*s)
+            if light is .Focus {
+                stroke(mut g,cell.x,cell.y+cell.h,cell.x+cell.w,cell.y+cell.h,3.0*s,0xff599cff)
+            }
+        }
+    }
+}
+
+/// Cubic path, with one start point followed by groups of two controls and an end point.
+pub fn curve(mut a:Art,move points:Vec<f64>,width:f64,ink:u32) {
+    if points.len()<8 || (points.len()-2)%6!=0 { return }
+    for i in 0..((points.len()-2)/6) {
+        let j=2+i*6
+        a.g.ops.push(Op {kind:if i==0 {7} else {8},x:points[0],y:points[1],
+            w:points[j],h:points[j+1],a:points[j+2],b:points[j+3],c:points[j+4],d:points[j+5]})
+    }
+    a.g.ops.push(Op {kind:9,ink,a:width})
+}

@@ -1,0 +1,27 @@
+#pragma once
+#include <QtCore/QByteArray>
+#include <QtGui/QImage>
+#include <cstdio>
+class QQuickWindow;
+
+// The session owns the only render target and reads it after GPU completion.
+// The returned pixels remain valid until the next render.
+struct Surface {
+    double gpuUS=0;
+    virtual const QImage& frame() = 0;
+    virtual void verify(const QImage&,int phase,int index) = 0;
+};
+
+extern "C" __attribute__((visibility("default")))
+int bqt_trial(QQuickWindow& win, Surface& surface, int run, int samples,
+              FILE* rows, FILE* log, QByteArray& hashes);
+
+
+// A rejected sample should never bring up a macOS crash dialog.
+template<class... Args>
+[[noreturn]] inline void reject(const char* msg, Args... args) {
+    if constexpr(sizeof...(Args)) std::fprintf(stderr,msg,args...);
+    else std::fputs(msg,stderr);
+    std::fputc('\n',stderr);
+    std::exit(2);
+}

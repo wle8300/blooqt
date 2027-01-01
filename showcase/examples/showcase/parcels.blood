@@ -1,0 +1,205 @@
+namespace showcase
+
+// Every batch has a deterministic nine-piece manifest. Lane totals, the belt
+// and the printed tickets all reference the same cursor into that manifest.
+@derive(Copy,std.Json)
+priv struct ParcelsState {
+    batch:i32=0
+    sent:i32=0
+    rejected:i32=0
+    wrong:bool=false
+    reveal:bool=false
+    manifest:bool=false
+    sealed:bool=false
+}
+
+priv const P_INK:u32=0xff17202b
+priv const P_SUB:u32=0xff586471
+priv const P_MILK:u32=0xfffbfaf6
+priv const P_GOLD:u32=0xffffbe38
+priv const P_GREEN:u32=0xff07715c
+
+priv fn parcels_zone(n:i32)->i32 {
+    let zones:[i32;9]=[0,2,1,2,0,1,1,0,2]
+    zones[((n-1)%9).to_u64()]
+}
+priv fn parcels_city(n:i32)->str {
+    match parcels_zone(n) {
+        0 => if n%2==0 { "Hillside" } else { "Rivergate" }
+        1 => if n%2==0 { "Brookdale" } else { "Westport" }
+        _ => if n%2==0 { "Central" } else { "Old Town" }
+    }
+}
+priv fn parcels_lane(k:i32)->str {
+    match k { 0 => "East", 1 => "West", _ => "Local" }
+}
+priv fn parcels_mass(n:i32)->i32 { (n*7)%18+1 }
+priv fn parcels_update(mut s:ParcelsState,id:i32,value:i32) {
+    if id==5 { s.manifest=false; return }
+    if id==6 { s.manifest=true; return }
+    if s.sealed {
+        if id==9 { s=ParcelsState {batch:s.batch+1} }
+        return
+    }
+    if id==7 && s.sent>0 { s.sent-=1; s.wrong=false; return }
+    if s.sent==9 {
+        if id==8 { s.sealed=true; s.manifest=true }
+        return
+    }
+    if id==4 { s.reveal=!s.reveal; return }
+    if id<1 || id>3 { return }
+    s.wrong=parcels_zone(s.batch*9+s.sent+1)!=id-1
+    if s.wrong { s.rejected+=1; return }
+    s.sent+=1
+    if s.sent==9 { s.manifest=true }
+}
+
+priv fn parcels_crate(mut a:bqt.Art,x:f64,y:f64,n:i32) {
+    let h=34.0+parcels_mass(n).to_f64()*1.9
+    bqt.poly(mut a,[x-71.0,y-27.0,x+9.0,y-52.0,x+80.0,y-25.0,x,y+8.0],0.0,0x4505070c)
+    bqt.poly(mut a,[x-70.0,y-h-25.0,x,y-h-50.0,x+70.0,y-h-25.0,x,y-h],0.0,0xfff6ce8f)
+    bqt.poly(mut a,[x-70.0,y-h-25.0,x,y-h,x,y,x-70.0,y-25.0],0.0,0xffc78d56)
+    bqt.poly(mut a,[x+70.0,y-h-25.0,x,y-h,x,y,x+70.0,y-25.0],0.0,0xffa56436)
+    bqt.line(mut a,x-35.0,y-h-37.5,x+35.0,y-h-12.5,12.0,0xffdfab62)
+    bqt.line(mut a,x+35.0,y-h-12.5,x+35.0,y-12.5,12.0,0xff884d29)
+    bqt.poly(mut a,[x-57.0,y-h-14.0,x-19.0,y-h,x-19.0,y-h+23.0,x-57.0,y-h+9.0],0.0,P_MILK)
+    for i in 0..8i32 {
+        let dx=i.to_f64()*4.0
+        bqt.line(mut a,x-53.0+dx,y-h-7.0+dx*0.36,x-53.0+dx,y-h+5.0+dx*0.36,if i%3==1 { 3.0 } else { 1.0 },P_INK)
+    }
+}
+
+priv fn parcels_ticket(mut a:bqt.Art,n:i32) {
+    bqt.box(mut a,28.0,95.0,361.0,277.0,13.0,P_MILK)
+    sys_tag(mut a,50.0,123.0,180.0,"SHIP TO",P_SUB)
+    sys_r(mut a,237.0,123.0,130.0,"BX-${1000+n}",15.0,650.0,P_INK)
+    sys_t(mut a,49.0,166.0,315.0,parcels_city(n),41.0,740.0,P_INK)
+    sys_t(mut a,51.0,209.0,190.0,"Ground   /   Standard",16.0,500.0,P_SUB)
+    sys_r(mut a,254.0,209.0,113.0,"${parcels_mass(n)} kg",20.0,700.0,P_INK)
+    for i in 0..26i32 { bqt.box(mut a,50.0+12.0*i.to_f64(),236.0,7.0,1.5,0.0,0xffc3c7c7) }
+    for i in 0..59i32 {
+        bqt.box(mut a,51.0+i.to_f64()*5.38,259.0,1.0+((i*i+3*i*n+n)%4).to_f64(),58.0,0.0,P_INK)
+    }
+    sys_c(mut a,28.0,340.0,361.0,"B X   /   0 4   /   ${1000+n}   /   G N D",13.0,640.0,P_INK)
+}
+
+priv fn parcels_belt(mut a:bqt.Art,s:ParcelsState,n:i32) {
+    bqt.box(mut a,405.0,95.0,687.0,277.0,13.0,P_INK)
+    sys_tag(mut a,430.0,123.0,210.0,"INBOUND   /   04",0xffbccbd8)
+    sys_r(mut a,817.0,123.0,249.0,"${9-s.sent} waiting   ·   ${s.rejected} blocked attempts",14.0,500.0,0xffcedbe5)
+    bqt.box(mut a,429.0,207.0,638.0,90.0,9.0,0xff0b1016)
+    for i in 0..35i32 {
+        let x=436.0+18.0*i.to_f64()
+        bqt.box(mut a,x,213.0,13.0,78.0,5.0,0xff354352)
+        bqt.box(mut a,x+2.0,217.0,2.0,70.0,1.0,0xff506374)
+    }
+    for j in 0..3i32 {
+        let x=538.0+211.0*j.to_f64()
+        if j+s.sent<9 {
+            parcels_crate(mut a,x,277.0,n+j)
+            sys_c(mut a,x-100.0,321.0,200.0,if j==0 { "AT SCANNER" } else { "BX-${1000+n+j}" },13.0,670.0,if j==0 { P_GOLD } else { 0xffadbdcc })
+            sys_c(mut a,x-100.0,345.0,200.0,parcels_city(n+j),17.0,600.0,P_MILK)
+        }
+    }
+    for x in [445.0f64,631.0] {
+        let d=if x<500.0 { 16.0 } else { -16.0 }
+        bqt.poly(mut a,[x+d,156.0,x,156.0,x,173.0],3.0,P_GOLD)
+        bqt.poly(mut a,[x+d,286.0,x,286.0,x,269.0],3.0,P_GOLD)
+    }
+}
+
+priv fn parcels_desk(mut a:bqt.Art,s:ParcelsState,n:i32) {
+    parcels_ticket(mut a,n)
+    parcels_belt(mut a,s,n)
+    let advice=if s.wrong { "Mismatched lane. Retry via ${parcels_lane(parcels_zone(n))}." } else if s.sent==0 {
+        "Match the destination to a dispatch lane."
+    } else { "BX-${999+n} dispatched to ${parcels_lane(parcels_zone(n-1))}. Ready for next." }
+    sys_t(mut a,31.0,413.0,641.0,advice,18.0,570.0,if s.wrong { 0xffb33417 } else { P_INK })
+    sys_btn(mut a,773.0,390.0,149.0,46.0,if s.reveal { "Hide route" } else { "Show route" },4,if s.reveal { P_GOLD } else { P_MILK },P_INK)
+    if s.sent>0 { sys_btn(mut a,935.0,390.0,157.0,46.0,"Undo dispatch",7,P_INK,P_MILK) }
+    else { sys_btn(mut a,935.0,390.0,157.0,46.0,"View manifest",6,P_INK,P_MILK) }
+    for i in 0..3i32 {
+        let x=28.0+360.0*i.to_f64()
+        let tint:u32=match i { 0 => P_GOLD, 1 => 0xff99c5ff, _ => 0xff80ddc8 }
+        let mark=(s.reveal || s.wrong) && parcels_zone(n)==i
+        let count:i32=0
+        for j in 0..s.sent { if parcels_zone(s.batch*9+j+1)==i { count+=1 } }
+        bqt.box(mut a,x,453.0,344.0,168.0,14.0,if mark { P_INK } else { P_MILK })
+        let ink:u32=if mark { P_MILK } else { P_INK }
+        bqt.box(mut a,x+16.0,470.0,46.0,33.0,5.0,tint)
+        sys_c(mut a,x+16.0,486.0,46.0,"0${i+1}",17.0,700.0,P_INK)
+        sys_t(mut a,x+75.0,486.0,147.0,parcels_lane(i),24.0,670.0,ink)
+        sys_r(mut a,x+223.0,486.0,103.0,"${count} sent",15.0,570.0,ink)
+        sys_t(mut a,x+18.0,525.0,303.0,match i { 0 => "Rivergate  /  Hillside", 1 => "Westport  /  Brookdale", _ => "Central  /  Old Town" },16.0,480.0,ink)
+        sys_btn(mut a,x+15.0,549.0,314.0,56.0,if mark { "Dispatch here  →" } else { "Dispatch  →" },i+1,tint,P_INK)
+    }
+}
+
+priv fn parcels_table(mut a:bqt.Art,s:ParcelsState,n:i32) {
+    bqt.box(mut a,28.0,94.0,1064.0,456.0,12.0,P_MILK)
+    sys_tag(mut a,56.0,120.0,174.0,"PACKAGE",P_SUB)
+    sys_tag(mut a,250.0,120.0,150.0,"DESTINATION",P_SUB)
+    sys_tag(mut a,489.0,120.0,151.0,"WEIGHT",P_SUB)
+    sys_tag(mut a,652.0,120.0,151.0,"LANE",P_SUB)
+    sys_tag(mut a,905.0,120.0,139.0,"STATUS",P_SUB)
+    let total:i32=0
+    for i in 0..9i32 {
+        let j=s.batch*9+i+1
+        let y=165.0+44.0*i.to_f64()
+        let current=j==n
+        if j<n { total+=parcels_mass(j) }
+        bqt.box(mut a,50.0,y-22.0,1020.0,1.0,0.0,0xffe4e3de)
+        if current { bqt.box(mut a,40.0,y-22.0,1040.0,44.0,7.0,0xffffe6ac) }
+        sys_t(mut a,56.0,y,174.0,"BX-${1000+j}",16.0,660.0,P_INK)
+        sys_t(mut a,250.0,y,220.0,parcels_city(j),17.0,570.0,P_INK)
+        sys_t(mut a,489.0,y,151.0,"${parcels_mass(j)} kg",16.0,470.0,P_INK)
+        sys_t(mut a,652.0,y,202.0,"0${parcels_zone(j)+1}   /   ${parcels_lane(parcels_zone(j))}",16.0,540.0,P_INK)
+        sys_t(mut a,905.0,y,156.0,if j<n { "Dispatched" } else if current { "At scanner" } else { "Queued" },16.0,600.0,if j<n { P_GREEN } else { P_SUB })
+    }
+    sys_t(mut a,29.0,593.0,630.0,"${total} kg dispatched    /    ${s.rejected} blocked attempts",18.0,580.0,P_INK)
+    if s.sent>0 && !s.sealed { sys_btn(mut a,684.0,567.0,181.0,52.0,"Undo dispatch",7,P_MILK,P_INK) }
+    if s.sealed { sys_btn(mut a,881.0,567.0,211.0,52.0,"Start next batch",9,P_INK,P_MILK) }
+    else if s.sent==9 { sys_btn(mut a,881.0,567.0,211.0,52.0,"Seal batch",8,P_GREEN,P_MILK) }
+    else { sys_btn(mut a,881.0,567.0,211.0,52.0,"Resume sorting",5,P_INK,P_MILK) }
+}
+
+priv fn parcels_view(s:ParcelsState)->bqt.Node<Action> {
+    let a=bqt.art()
+    let n=s.batch*9+s.sent+1
+    bqt.box(mut a,0.0,0.0,1120.0,644.0,0.0,0xffe8e8e4)
+    for i in 0..4i32 { bqt.box(mut a,28.0+i.to_f64()*9.0,27.0,6.0,39.0,1.0,if i==3 { 0xffdd8900 } else { P_INK }) }
+    sys_t(mut a,78.0,46.0,306.0,"Dispatch bay 04",29.0,720.0,P_INK)
+    if s.sent<9 {
+        sys_btn(mut a,411.0,24.0,129.0,46.0,"Sorting",5,if s.manifest { P_MILK } else { P_INK },if s.manifest { P_INK } else { P_MILK })
+        sys_btn(mut a,547.0,24.0,136.0,46.0,"Manifest",6,if s.manifest { P_INK } else { P_MILK },if s.manifest { P_MILK } else { P_INK })
+    } else { sys_c(mut a,410.0,46.0,271.0,if s.sealed { "Batch sealed" } else { "Ready to seal" },23.0,650.0,P_GREEN) }
+    sys_t(mut a,844.0,34.0,150.0,"Batch #${301+s.batch}",16.0,650.0,P_INK)
+    sys_r(mut a,978.0,34.0,114.0,"${s.sent} / 9",16.0,650.0,P_INK)
+    for i in 0..9i32 { bqt.box(mut a,844.0+28.0*i.to_f64(),56.0,24.0,8.0,2.0,if i<s.sent { P_GREEN } else { 0xffc1c6c4 }) }
+    if s.manifest || s.sent==9 { parcels_table(mut a,s,n) }
+    else { parcels_desk(mut a,s,n) }
+    board(move a,1120.0,644.0,.{})
+}
+
+test "parcel mismatch blocks the belt and undo restores the scanned box" {
+    let s=ParcelsState {}
+    parcels_update(mut s,2,0)
+    assert s.wrong && s.sent==0 && s.rejected==1
+    parcels_update(mut s,1,0)
+    assert s.sent==1 && !s.wrong
+    parcels_update(mut s,7,0)
+    assert s.sent==0
+}
+
+test "dispatch can only seal a complete manifest then clears the next batch" {
+    let s=ParcelsState {}
+    parcels_update(mut s,8,0)
+    assert !s.sealed
+    for i in 1..10i32 { parcels_update(mut s,parcels_zone(i)+1,0) }
+    assert s.sent==9 && s.manifest
+    parcels_update(mut s,8,0)
+    parcels_update(mut s,7,0)
+    assert s.sealed && s.sent==9
+    parcels_update(mut s,9,0)
+    assert s.batch==1 && s.sent==0 && !s.sealed
+}
