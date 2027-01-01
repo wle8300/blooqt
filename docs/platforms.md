@@ -4,7 +4,7 @@
 
 ## Phase 11 results
 
-Use the [build and verification commands](phase11.md) with Blood 0.0.28, Qt 6.10.2 and a C++17 compiler. The [workflow](../.github/workflows/portable.yml) checks Counter and Preferences. The [Ubuntu Counter](https://github.com/wle8300/blooqt/actions/runs/53198179794/job/164738956718) and [Preferences](https://github.com/wle8300/blooqt/actions/runs/53198179794/job/164738956482) logs record the results at `5bf0519`.
+Use the [build and verification commands](phase11.md) with Blood 0.0.28, Qt 6.10.2 and a C++17 compiler. The [workflow](../.github/workflows/portable.yml) uses one runner per OS. Each runner shares the pinned SDK across [independent builds](../tools/ci-app.sh) of Counter and Preferences. The [Ubuntu Counter](https://github.com/wle8300/blooqt/actions/runs/53198179794/job/164738956718) and [Preferences](https://github.com/wle8300/blooqt/actions/runs/53198179794/job/164738956482) logs record the results at `5bf0519`.
 
 | System | Checks passed | Still unverified |
 | --- | --- | --- |

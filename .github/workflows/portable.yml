@@ -14,22 +14,19 @@ concurrency:
 
 jobs:
   native:
-    name: ${{ matrix.os }} / ${{ matrix.app }}
+    name: ${{ matrix.os }} / Counter and Preferences
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04, macos-26]
-        app: [counter, preferences]
-    env:
-      APP: ${{ matrix.app }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
       - name: Check documentation
-        if: runner.os == 'Linux' && matrix.app == 'counter'
+        if: runner.os == 'Linux'
         run: python3 tools/check-docs.py
       - name: Install Ubuntu build and display dependencies
         if: runner.os == 'Linux'
@@ -44,40 +41,26 @@ jobs:
           echo "BLOOQT_SDK=$RUNNER_TEMP/sdk" >> "$GITHUB_ENV"
           python3 tools/fetch-sdk.py --prefix "$RUNNER_TEMP/sdk"
       - name: Run native Blood tests
-        if: matrix.app == 'counter'
+        id: blood
         run: |
           export BLOOD_OFFLINE=1 BLOOD_DB="$RUNNER_TEMP/blood-db" XDG_CACHE_HOME="$RUNNER_TEMP/blood-cache"
           export PATH="$BLOOQT_SDK/toolchain:$PATH"
           blood check
           blood lint
           blood test --engine native
-      - name: Build the release and test hosts
-        run: |
-          cmake -G Ninja -S . -B build -DCMAKE_BUILD_TYPE=Release \
-            -DBLOOQT_APP="$APP" -DBLOOQT_TEST_RHI=ON
-          cmake --build build --parallel 2
-      - name: Test the offscreen software backend
-        run: ctest --test-dir build -V -R '^software$' --no-tests=error
-      - name: Package the release
-        id: package
-        run: cmake --install build --prefix "$RUNNER_TEMP/installed"
-      - name: Check the installed Mac bundle without opening a window
-        if: runner.os == 'macOS'
-        run: |
-          bundle="$RUNNER_TEMP/installed/blooqt-$APP.app"
-          codesign --verify --deep --strict "$bundle"
-          env -i PATH=/usr/bin:/bin HOME="$HOME" QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
-            "$bundle/Contents/MacOS/blooqt-$APP" --snapshot "$RUNNER_TEMP/frame.png"
-          test -s "$RUNNER_TEMP/frame.png"
-      - name: Test X11 and Wayland separately with software Mesa
-        if: runner.os == 'Linux'
-        run: tools/test-linux-displays.sh "$PWD/build" "$RUNNER_TEMP/installed" "$APP"
-      - name: Check the relocated package on a clean Ubuntu runtime
-        if: ${{ !cancelled() && runner.os == 'Linux' && steps.package.outcome == 'success' }}
+      - name: Build and test Counter
+        run: bash tools/ci-app.sh counter
+      - name: Build and test Preferences
+        if: ${{ !cancelled() && steps.blood.outcome == 'success' }}
+        run: bash tools/ci-app.sh preferences
+      - name: Check relocated packages on a clean Ubuntu runtime
+        if: ${{ !cancelled() && runner.os == 'Linux' && steps.blood.outcome == 'success' }}
         run: |
           docker run --rm -v "$RUNNER_TEMP/installed:/installed:ro" \
             -v "$PWD/tools:/tools:ro" ubuntu:24.04 bash -ec '
               apt-get update -qq
               DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends $(cat /tools/ubuntu-runtime.txt)
-              /tools/test-linux-package.sh /installed "$1"
-            ' bash "$APP"
+              for app in counter preferences; do
+                /tools/test-linux-package.sh "/installed/$app" "$app"
+              done
+            '
